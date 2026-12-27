@@ -1,0 +1,34 @@
+body {
+  margin: 0;
+}
+
+.result__root {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: 320px;
+  height: 100px;
+  padding: 26px 24px;
+  overflow: hidden;
+  background-color: #FFFFFF;
+}
+
+.result__icon {
+  display: block;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+}
+
+.result__label {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  color: #0F172A;
+  text-align: left;
+}

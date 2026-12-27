@@ -1,0 +1,127 @@
+body {
+  margin: 0;
+}
+
+.result__root {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  width: 320px;
+  height: 220px;
+  padding: 20px;
+  overflow: hidden;
+  background-color: #FFFFFF;
+}
+
+.result__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  align-self: stretch;
+}
+
+.result__person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.result__avatar {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: #7C3AED;
+}
+
+.result__names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+  width: 120px;
+}
+
+.result__name {
+  align-self: stretch;
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  color: #0F172A;
+  text-align: left;
+}
+
+.result__role {
+  align-self: stretch;
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: #64748B;
+  text-align: left;
+}
+
+.result__status {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background-color: #22C55E;
+}
+
+.result__stats {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  align-self: stretch;
+}
+
+.result__stat-30 {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 11px 11px 11px 11px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #CBD5E1;
+  border-radius: 8px;
+  background-color: #F1F5F9;
+}
+
+.result__value {
+  align-self: stretch;
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  color: #0F172A;
+  text-align: left;
+}
+
+.result__bar {
+  display: flex;
+  align-items: flex-start;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-height: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background-color: #E2E8F0;
+}
+
+.result__done {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 180px;
+  background-color: #7C3AED;
+}

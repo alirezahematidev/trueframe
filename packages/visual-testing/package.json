@@ -1,0 +1,14 @@
+{
+  "name": "@pixelforge/visual-testing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@pixelforge/shared-types": "workspace:*",
+    "@pixelforge/core-client": "workspace:*",
+    "@pixelforge/storage": "workspace:*",
+    "@pixelforge/design-source": "workspace:*",
+    "@pixelforge/browser-runner": "workspace:*"
+  }
+}

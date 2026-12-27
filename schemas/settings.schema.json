@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "permissions": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "write",
+          "run",
+          "approve-baselines",
+          "approve-changes"
+        ]
+      }
+    },
+    "projectRoots": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "allowedHosts": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9.-]+(:\\d+)?$"
+      }
+    },
+    "browser": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "name": {
+          "default": "chromium",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "default": "light",
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "criteria": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "maxVisibleDifferencePercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minSsim": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minEdgeSimilarity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minGeometryAccuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minTypographyAccuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minAssetAccuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxHighSeverityFindings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxConfirmedFindings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
+    "maxIterations": {
+      "default": 12,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50
+    },
+    "figmaDesktopUrl": {
+      "default": "http://127.0.0.1:3845/mcp",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "type": "string",
+          "format": "uri"
+        }
+      ]
+    },
+    "llm": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "provider": {
+          "default": "anthropic",
+          "type": "string",
+          "const": "anthropic"
+        },
+        "model": {
+          "default": "claude-opus-5-6",
+          "type": "string",
+          "minLength": 1
+        },
+        "effort": {
+          "default": "medium",
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "share": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "design": {
+              "default": false,
+              "type": "boolean"
+            },
+            "screenshots": {
+              "default": false,
+              "type": "boolean"
+            },
+            "source": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "maxCostUsdPerRun": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "cacheLimitMb": {
+      "default": 5000,
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 1000000
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,62 @@
+{
+  "complex-icons": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "gradients": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 0.9999
+  },
+  "image-cropping": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "masks": {
+    "verdict": "pass",
+    "visiblePercent": 0.3,
+    "ssim": 0.9997
+  },
+  "mixed-typography": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "nested-auto-layout": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "nested-components": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "overlapping": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "rotated": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "rtl": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "shadows-and-blur": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  },
+  "variable-aliases": {
+    "verdict": "pass",
+    "visiblePercent": 0,
+    "ssim": 1
+  }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "visual-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+rayon.workspace = true
+image.workspace = true
+thiserror.workspace = true
+geometry.workspace = true

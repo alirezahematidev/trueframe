@@ -1,0 +1,180 @@
+{
+ "verdict": {
+  "status": "pass",
+  "criteria": [
+   {
+    "name": "maxVisibleDifferencePercent",
+    "value": 0,
+    "limit": 1,
+    "passed": true
+   },
+   {
+    "name": "minSsim",
+    "value": 1,
+    "limit": 0.98,
+    "passed": true
+   },
+   {
+    "name": "minEdgeSimilarity",
+    "value": 1,
+    "limit": 0.95,
+    "passed": true
+   },
+   {
+    "name": "minGeometryAccuracy",
+    "value": 1,
+    "limit": 0.98,
+    "passed": true
+   },
+   {
+    "name": "minTypographyAccuracy",
+    "value": 1,
+    "limit": 0.98,
+    "passed": true
+   },
+   {
+    "name": "minAssetAccuracy",
+    "value": 1,
+    "limit": 1,
+    "passed": true
+   },
+   {
+    "name": "maxHighSeverityFindings",
+    "value": 0,
+    "limit": 0,
+    "passed": true
+   },
+   {
+    "name": "maxConfirmedFindings",
+    "value": 0,
+    "limit": 0,
+    "passed": true
+   }
+  ]
+ },
+ "image": {
+  "actual": {
+   "colorType": "rgb8",
+   "hasTransparency": false,
+   "height": 100,
+   "iccProfileBytes": null,
+   "width": 320
+  },
+  "alignment": {
+   "errorAligned": 0,
+   "errorUnaligned": 0,
+   "likelyDevicePixelRatio": null,
+   "offset": [
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1
+   ]
+  },
+  "color": {
+   "maxDeltaE": 0,
+   "meanDeltaE": 0,
+   "overThresholdPercent": 0,
+   "p95DeltaE": 0,
+   "threshold": 2.299999952316284
+  },
+  "dimensionsMatch": true,
+  "edges": {
+   "precision": 1,
+   "recall": 1,
+   "similarity": 1
+  },
+  "exact": {
+   "differentPercent": 0,
+   "differentPixels": 0,
+   "maxChannelDifference": 0,
+   "meanAbsoluteError": 0,
+   "meanAbsoluteErrorByChannel": [
+    0,
+    0,
+    0
+   ],
+   "percentOverLevel": [
+    [
+     2,
+     0
+    ],
+    [
+     8,
+     0
+    ],
+    [
+     16,
+     0
+    ],
+    [
+     32,
+     0
+    ],
+    [
+     64,
+     0
+    ],
+    [
+     128,
+     0
+    ]
+   ],
+   "totalPixels": 32000,
+   "unmatchedPixels": 0
+  },
+  "mismatchRegionTotal": 0,
+  "mismatchRegions": [],
+  "msSsim": null,
+  "reference": {
+   "colorType": "rgb8",
+   "hasTransparency": false,
+   "height": 100,
+   "iccProfileBytes": null,
+   "width": 320
+  },
+  "ssim": 1
+ },
+ "accuracy": {
+  "geometry": {
+   "value": 1,
+   "passed": 9,
+   "checked": 9
+  },
+  "typography": {
+   "value": 1,
+   "passed": 6,
+   "checked": 6
+  },
+  "styling": {
+   "value": 1,
+   "passed": 9,
+   "checked": 9
+  },
+  "assets": {
+   "value": 1,
+   "passed": 1,
+   "checked": 1
+  }
+ },
+ "findings": [],
+ "notes": [],
+ "environment": {
+  "browser": "chromium",
+  "browserVersion": "161.0.8219.4",
+  "platform": "darwin-arm64",
+  "viewport": {
+   "width": 320,
+   "height": 100
+  },
+  "deviceScaleFactor": 1,
+  "colorScheme": "light",
+  "locale": "en-US",
+  "timezone": "UTC",
+  "fixedTime": "2025-01-15T12:00:00Z",
+  "scrollY": 0,
+  "rootSelector": "[data-pixelforge-node~=\"1:1\"]"
+ }
+}

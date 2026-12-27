@@ -1,0 +1,16 @@
+{
+  "name": "PixelForge",
+  "id": "pixelforge-local",
+  "api": "1.0.0",
+  "main": "dist/code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "dev"],
+  "capabilities": ["inspect"],
+  "documentAccess": "dynamic-page",
+  "enablePrivatePluginApi": true,
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "devAllowedDomains": ["http://localhost:4777"],
+    "reasoning": "Sends the selected frame to PixelForge on this computer, and nowhere else."
+  }
+}

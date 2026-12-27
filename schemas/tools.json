@@ -1,0 +1,2494 @@
+[
+  {
+    "name": "design_analyze_frame",
+    "description": "Start here: an overview of a frame, with its size, layout, sections, fonts, components and what is uncertain.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_compare_frames",
+    "description": "Differences between two frames of one opened design, such as two states or breakpoints. Open a node that contains both.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "a": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design",
+        "a",
+        "b"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_find_reusable_components",
+    "description": "Structures that repeat in a design, and whether they already are components.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "minCount": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991
+        },
+        "minNodes": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_assets",
+    "description": "Images, vectors and likely icons under a node, without duplicates. With export, also downloads the originals.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "export": {
+          "default": false,
+          "type": "boolean"
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_component_instances",
+    "description": "Component instances with their main component, properties and overrides.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "component": {
+          "description": "Component or component-set name or ID",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_design_tokens",
+    "description": "Variables and shared styles in use, and literal values that are not tied to any token.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_extraction_warnings",
+    "description": "What could not be read or understood, by node, and which sources were unavailable.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_layout_relationships",
+    "description": "How a node sits in its parent and how its children are arranged. With other nodes, also their nearest common ancestor.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_node_geometry",
+    "description": "Position, size, transforms, rotation, constraints and clipping of a node.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_node_layout",
+    "description": "Auto layout, sizing, padding, spacing and positioning of a node. Inferred layout is listed separately.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_node_styles",
+    "description": "Fills, strokes, radii, effects, opacity and bound tokens of a node, with CSS that reproduces them and notes on what CSS cannot.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_node_typography",
+    "description": "Text and its formatting, split into runs where the formatting changes.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_normalized_tree",
+    "description": "A subtree with the CSS each node needs, for implementing it. Best on one section at a time.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "maxDepth": {
+          "default": 4,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 80
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_variables",
+    "description": "Figma variables: definitions with their value in each mode, and which ones a node uses.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "design_get_visual_regions",
+    "description": "Where each visible node appears in the frame's screenshot, after clipping. With a point, the nodes there, topmost first.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_get_file_metadata",
+    "description": "Name, current version and last change of a Figma file.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_get_node_details",
+    "description": "Everything known about one node, normalized. With raw, also exactly what Figma sent.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "raw": {
+          "default": false,
+          "type": "boolean"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_get_node_screenshot",
+    "description": "Figma's own render of a node or frame, stored as an unchangeable reference. Set includeImage to see it.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "scale": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 4
+        },
+        "includeImage": {
+          "default": false,
+          "type": "boolean"
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_get_node_tree",
+    "description": "Outline of a node: IDs, types, names, boxes and text, in paint order. Raise maxDepth to go further down.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "maxDepth": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_list_pages",
+    "description": "Pages of a Figma file and the frames directly on them.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_parse_url",
+    "description": "Read the file key and node ID out of a Figma link. Makes no request.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "figma_search_nodes",
+    "description": "Find nodes by any mix of type, name, text, colour, font, component or area. All conditions must hold.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "within": {
+          "description": "Limit the search to this node",
+          "type": "string"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#([0-9a-f]{6}|[0-9a-f]{8})$"
+        },
+        "fontFamily": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        },
+        "overlaps": {
+          "description": "Area in canvas coordinates",
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number"
+            },
+            "height": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ]
+        },
+        "absolutePositioned": {
+          "type": "boolean"
+        },
+        "incomplete": {
+          "description": "Only nodes whose extraction has warnings",
+          "type": "boolean"
+        },
+        "includeHidden": {
+          "default": false,
+          "type": "boolean"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        }
+      },
+      "required": [
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_apply_changes",
+    "description": "Write files in a project, all or none, after saving a checkpoint. Give edits for existing files. Cannot delete files.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        },
+        "changes": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "expectedSha256": {
+                    "description": "Needed to replace an existing file",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "artifact": {
+                    "type": "string",
+                    "description": "Artifact ID of an exported asset to copy here"
+                  }
+                },
+                "required": [
+                  "path",
+                  "artifact"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "edits": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "oldText": {
+                          "type": "string"
+                        },
+                        "newText": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "oldText",
+                        "newText"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "project",
+        "changes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_cancel_workflow",
+    "description": "Stop a workflow at its next safe point. Written files stay; their checkpoint is in the result.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "description": "runId of a workflow"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_create_plan",
+    "description": "What to reuse, create, export and decide in order to build a frame in a project. Computed from both; nothing is written.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_decide_approval",
+    "description": "Record the user's own answer to an approval request. Never decide for them.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "approvalId": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "rejected"
+          ]
+        }
+      },
+      "required": [
+        "approvalId",
+        "decision"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_fix_visual_differences",
+    "description": "Correct the page of an earlier comparison: edits only the rules behind each finding, measures again, and undoes what did not help. Its elements must carry data-pixelforge-node.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "useModel": {
+          "default": false,
+          "type": "boolean"
+        },
+        "waitSeconds": {
+          "default": 40,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "project",
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_generate_code",
+    "description": "Generate the component for a frame in the project's own framework and styling, reusing its components and tokens. Computed from the design, not written by a model. Returns the code; set write to also save it and its assets.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "directory": {
+          "description": "Folder inside the project",
+          "type": "string"
+        },
+        "styling": {
+          "description": "Only to override what the project already uses",
+          "type": "string",
+          "enum": [
+            "css-modules",
+            "css",
+            "tailwind"
+          ]
+        },
+        "write": {
+          "default": false,
+          "type": "boolean"
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_get_corrections",
+    "description": "The next things to fix from a comparison, most important first. Fix these, then compare again in the same session.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        },
+        "limit": {
+          "default": 8,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_get_report",
+    "description": "Closing report of a session: every iteration, final metrics, remaining differences and what was never verified.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_get_workflow",
+    "description": "State of a workflow: stage, verdict, corrections made, what could not be fixed, and requests for approval. With events, also its log.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "description": "runId of a workflow"
+        },
+        "events": {
+          "default": false,
+          "type": "boolean"
+        },
+        "after": {
+          "default": 0,
+          "description": "Only events after this seq",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "waitSeconds": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_list_workflows",
+    "description": "Recent workflows, newest first.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_resume_workflow",
+    "description": "Continue a workflow that was interrupted, failed, was cancelled, or has had its approval requests answered.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "description": "runId of a workflow"
+        },
+        "waitSeconds": {
+          "default": 40,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_rollback",
+    "description": "Undo one implementation_apply_changes. Refuses if a file was edited since.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoint"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_run_project",
+    "description": "Start one of the project's own package.json scripts and wait until its page answers.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "script": {
+          "default": "dev",
+          "type": "string"
+        },
+        "url": {
+          "description": "Only if the script does not print its address",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_run_workflow",
+    "description": "Do everything for one frame: read the design, inspect the project, plan, write the code, run it, compare it with Figma, and correct what differs while it measurably improves. Runs in the background; returns early if it is not done within waitSeconds.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "mode": {
+          "default": "generate",
+          "description": "\"existing\" only checks and corrects the page at url",
+          "type": "string",
+          "enum": [
+            "generate",
+            "existing"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "directory": {
+          "type": "string"
+        },
+        "styling": {
+          "description": "Only to override what the project already uses",
+          "type": "string",
+          "enum": [
+            "css-modules",
+            "css",
+            "tailwind"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "description": "Capture this element instead of the viewport",
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "script": {
+          "description": "package.json script that starts the project; found by itself if omitted",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "criteria": {
+          "description": "Limits that differ from the defaults",
+          "type": "object",
+          "properties": {
+            "maxVisibleDifferencePercent": {
+              "type": "number"
+            },
+            "minSsim": {
+              "type": "number"
+            },
+            "minEdgeSimilarity": {
+              "type": "number"
+            },
+            "minGeometryAccuracy": {
+              "type": "number"
+            },
+            "minTypographyAccuracy": {
+              "type": "number"
+            },
+            "minAssetAccuracy": {
+              "type": "number"
+            },
+            "maxHighSeverityFindings": {
+              "type": "number"
+            },
+            "maxConfirmedFindings": {
+              "type": "number"
+            }
+          }
+        },
+        "keepPreview": {
+          "default": false,
+          "description": "Keep the temporary page that shows only the component",
+          "type": "boolean"
+        },
+        "useModel": {
+          "default": false,
+          "description": "Let the configured model propose edits for what cannot be corrected by rule. Off unless the user enabled a model and sharing.",
+          "type": "boolean"
+        },
+        "waitSeconds": {
+          "default": 40,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "project",
+        "design"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "implementation_stop_project",
+    "description": "Stop a server started by implementation_run_project. Returns the end of its log.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serverId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "serverId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_get_conventions",
+    "description": "How a project does things: aliases, folders, breakpoints, fonts, direction, formatting and scripts.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_get_design_tokens",
+    "description": "CSS variables and Tailwind theme values of a project, with computed colours and lengths.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_get_stack",
+    "description": "Only the technology of a project: framework, language, build, styling, UI libraries and tests.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_inspect",
+    "description": "Framework, language, styling, routing, conventions and structure of a frontend project, each with its evidence. Changes nothing.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_list_components",
+    "description": "Components defined in a project with their props and allowed values, most used first.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_match_component",
+    "description": "Rank project components for a Figma instance, with reasons. Mappings set by hand come first.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "design",
+        "nodeId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "project_set_component_mapping",
+    "description": "Record that a Figma component corresponds to a project component, once the user has confirmed it.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "Absolute path of the frontend project"
+        },
+        "figmaKey": {
+          "type": "string",
+          "description": "figmaKey from project_match_component"
+        },
+        "component": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "usage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "figmaKey",
+        "component",
+        "file"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_cancel",
+    "description": "Close a session as cancelled. Its artifacts are kept.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_complete",
+    "description": "Close a session as finished.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_create",
+    "description": "Start a session. Comparisons made in it are numbered and compared with the one before.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        },
+        "design": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_get",
+    "description": "A session with its iterations.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_get_artifacts",
+    "description": "Everything a session produced: references, screenshots, heatmaps, reports, checkpoints.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "session_get_status",
+    "description": "Whether a session is active, and the verdict of its latest comparison.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_approve_baseline",
+    "description": "Make a proposed baseline the approved one, after the user has looked at it. The previous one is kept in the history.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "baselineId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "baselineId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_capture_implementation",
+    "description": "Screenshot of a page once it has settled, with the exact browser environment.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "description": "Capture this element instead of the viewport",
+          "type": "string"
+        },
+        "waitForSelector": {
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "scrollY": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16000
+        },
+        "scale": {
+          "default": 1,
+          "description": "Device pixel ratio",
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        },
+        "includeImage": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_compare_frame",
+    "description": "Render a Figma frame and a page at the same size and measure every difference: pixels, colour, structure, edges, geometry, text and styles. Returns a verdict and the main findings.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "Figma node ID, such as 12:34"
+        },
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "description": "Capture this element instead of the viewport",
+          "type": "string"
+        },
+        "waitForSelector": {
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "scrollY": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "scale": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        },
+        "criteria": {
+          "description": "Limits that differ from the defaults",
+          "type": "object",
+          "properties": {
+            "maxVisibleDifferencePercent": {
+              "type": "number"
+            },
+            "minSsim": {
+              "type": "number"
+            },
+            "minEdgeSimilarity": {
+              "type": "number"
+            },
+            "minGeometryAccuracy": {
+              "type": "number"
+            },
+            "minTypographyAccuracy": {
+              "type": "number"
+            },
+            "minAssetAccuracy": {
+              "type": "number"
+            },
+            "maxHighSeverityFindings": {
+              "type": "number"
+            },
+            "maxConfirmedFindings": {
+              "type": "number"
+            }
+          }
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        },
+        "includeHeatmap": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "design",
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_compare_images",
+    "description": "Compare two stored images. Needs neither Figma nor a page.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "Artifact ID"
+        },
+        "actual": {
+          "type": "string",
+          "description": "Artifact ID"
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "actual"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_compare_node",
+    "description": "The same for one node against one element. Set rootSelector to that element.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link, or a designId from an earlier result"
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "type": "string"
+        },
+        "waitForSelector": {
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "scrollY": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "scale": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        },
+        "sessionId": {
+          "description": "Session to record this under",
+          "type": "string"
+        },
+        "criteria": {
+          "description": "Limits that differ from the defaults",
+          "type": "object",
+          "properties": {
+            "maxVisibleDifferencePercent": {
+              "type": "number"
+            },
+            "minSsim": {
+              "type": "number"
+            },
+            "minEdgeSimilarity": {
+              "type": "number"
+            },
+            "minGeometryAccuracy": {
+              "type": "number"
+            },
+            "minTypographyAccuracy": {
+              "type": "number"
+            },
+            "minAssetAccuracy": {
+              "type": "number"
+            },
+            "maxHighSeverityFindings": {
+              "type": "number"
+            },
+            "maxConfirmedFindings": {
+              "type": "number"
+            }
+          }
+        },
+        "provider": {
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "type": "string",
+          "enum": [
+            "rest",
+            "desktop",
+            "plugin"
+          ]
+        },
+        "includeHeatmap": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "design",
+        "nodeId",
+        "url",
+        "rootSelector"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_compare_responsive",
+    "description": "Compare one page with several frames of the same screen, each at its own width, and check further widths for sideways scrolling. Every frame gets its own report. Widths without a frame are only checked, never called verified.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {
+          "type": "string",
+          "description": "Figma link or designId that contains the frames"
+        },
+        "frames": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node IDs, one per breakpoint"
+        },
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "description": "Capture this element instead of the viewport",
+          "type": "string"
+        },
+        "waitForSelector": {
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "scrollY": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "scale": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        },
+        "otherWidths": {
+          "default": [],
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 4000
+          }
+        },
+        "criteria": {
+          "description": "Limits that differ from the defaults",
+          "type": "object",
+          "properties": {
+            "maxVisibleDifferencePercent": {
+              "type": "number"
+            },
+            "minSsim": {
+              "type": "number"
+            },
+            "minEdgeSimilarity": {
+              "type": "number"
+            },
+            "minGeometryAccuracy": {
+              "type": "number"
+            },
+            "minTypographyAccuracy": {
+              "type": "number"
+            },
+            "minAssetAccuracy": {
+              "type": "number"
+            },
+            "maxHighSeverityFindings": {
+              "type": "number"
+            },
+            "maxConfirmedFindings": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "required": [
+        "design",
+        "frames",
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_asset_differences",
+    "description": "Images and icons that look different.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_geometry_differences",
+    "description": "Nodes in the wrong place or of the wrong size.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_iteration_history",
+    "description": "Metrics of every comparison in a session, in order.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_mismatch_regions",
+    "description": "Areas of the screenshot that differ, largest difference first, in image pixels.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_node_dom_mapping",
+    "description": "Which element stands for which Figma node, how that was decided and with what confidence.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_perceptual_metrics",
+    "description": "Perceived colour difference (CIEDE2000) and edge similarity of a comparison.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_pixel_difference",
+    "description": "Exact pixel metrics of a comparison and its difference image.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_ssim",
+    "description": "Structural similarity of a comparison, overall and for the ten least similar nodes.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_typography_differences",
+    "description": "Wrong fonts, sizes, weights, spacing or text.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_get_validation_report",
+    "description": "The complete stored report of a comparison, with paged findings.",
+    "changesThings": false,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "description": "reportId from visual_compare_frame"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "reportId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_propose_baseline",
+    "description": "Capture a page as a candidate baseline. It has no effect until it is approved.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "Page to open; must be on this machine unless its host was allowed"
+        },
+        "rootSelector": {
+          "description": "Capture this element instead of the viewport",
+          "type": "string"
+        },
+        "waitForSelector": {
+          "type": "string"
+        },
+        "browser": {
+          "description": "Default: the one in the settings",
+          "type": "string",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "scrollY": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16000
+        },
+        "scale": {
+          "default": 1,
+          "description": "Device pixel ratio",
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "visual_run_regression_tests",
+    "description": "Compare pages with their approved baselines. Never changes a baseline.",
+    "changesThings": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tests": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "description": "Page to open; must be on this machine unless its host was allowed"
+              },
+              "rootSelector": {
+                "description": "Capture this element instead of the viewport",
+                "type": "string"
+              },
+              "waitForSelector": {
+                "type": "string"
+              },
+              "browser": {
+                "description": "Default: the one in the settings",
+                "type": "string",
+                "enum": [
+                  "chromium",
+                  "firefox",
+                  "webkit"
+                ]
+              },
+              "colorScheme": {
+                "type": "string",
+                "enum": [
+                  "light",
+                  "dark"
+                ]
+              },
+              "scrollY": {
+                "default": 0,
+                "type": "number",
+                "minimum": 0
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8000
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16000
+              },
+              "scale": {
+                "default": 1,
+                "description": "Device pixel ratio",
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 4
+              },
+              "maxVisibleDifferencePercent": {
+                "default": 0,
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "url",
+              "width",
+              "height"
+            ]
+          }
+        }
+      },
+      "required": [
+        "tests"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "jsx-a11y", "typescript", "unicorn", "oxc", "import"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "env": { "browser": true, "es2024": true },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/exhaustive-deps": "error",
+    "react/rules-of-hooks": "error",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    // Pages of a list, retries and undo steps have to go one after another.
+    "eslint/no-await-in-loop": "off",
+    // The dashboard draws its own controls (src/controls.tsx) instead of the browser's, so roles are on purpose.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": ["error", { "ul": ["listbox"], "li": ["option"], "ol": [] }],
+    // Something that scrolls must be reachable with the keyboard.
+    "jsx-a11y/no-noninteractive-tabindex": ["error", { "tags": [], "roles": ["tabpanel", "region", "application"], "allowExpressionValues": true }]
+  },
+  "ignorePatterns": ["dist/**"]
+}

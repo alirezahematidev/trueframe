@@ -1,0 +1,29 @@
+body {
+  margin: 0;
+}
+
+.result__root {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 320px;
+  height: 100px;
+  padding: 24px;
+  overflow: hidden;
+  background-color: #FFFFFF;
+}
+
+.result__primary {
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  background-color: #BE123C;
+}
+
+.result__second {
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  background-color: #E11D48;
+}

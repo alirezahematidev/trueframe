@@ -1,0 +1,819 @@
+[
+ {
+  "assets": [],
+  "childIds": [
+   "5:1",
+   "5:2",
+   "5:3",
+   "5:4"
+  ],
+  "confidence": 1,
+  "depth": 0,
+  "effectiveVisible": true,
+  "geometry": {
+   "absoluteBounds": {
+    "height": 200,
+    "width": 320,
+    "x": 700,
+    "y": 300
+   },
+   "absoluteRotation": 0,
+   "absoluteTransform": [
+    [
+     1,
+     0,
+     700
+    ],
+    [
+     0,
+     1,
+     300
+    ]
+   ],
+   "clipsContent": true,
+   "constraints": null,
+   "corners": [
+    {
+     "x": 700,
+     "y": 300
+    },
+    {
+     "x": 1020,
+     "y": 300
+    },
+    {
+     "x": 1020,
+     "y": 500
+    },
+    {
+     "x": 700,
+     "y": 500
+    }
+   ],
+   "parentRelative": null,
+   "relativeTransform": [
+    [
+     1,
+     0,
+     700
+    ],
+    [
+     0,
+     1,
+     300
+    ]
+   ],
+   "renderBounds": null,
+   "rotation": 0,
+   "scale": [
+    1,
+    1
+   ],
+   "size": {
+    "x": 320,
+    "y": 200
+   }
+  },
+  "id": "1:1",
+  "inferences": [
+   {
+    "confidence": 0.8,
+    "property": "layout.mode",
+    "rule": "children overlap on both axes",
+    "value": "overlay"
+   }
+  ],
+  "layout": {
+   "absoluteInAutoLayout": false,
+   "crossAxisAlign": null,
+   "crossAxisContent": null,
+   "crossAxisSpacing": null,
+   "itemSpacing": 0,
+   "mainAxisAlign": null,
+   "maxHeight": null,
+   "maxWidth": null,
+   "minHeight": null,
+   "minWidth": null,
+   "mode": "none",
+   "overflowScroll": null,
+   "padding": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "reverseZ": false,
+   "scrollBehavior": null,
+   "sizingHorizontal": "fixed",
+   "sizingVertical": "fixed",
+   "strokesIncluded": false,
+   "wrap": false
+  },
+  "name": "Benchmark",
+  "nodeType": "FRAME",
+  "parentId": null,
+  "style": {
+   "blendMode": null,
+   "cornerRadii": null,
+   "cornerSmoothing": 0,
+   "effectiveOpacity": 1,
+   "effects": [],
+   "fillPaths": [],
+   "fills": [
+    {
+     "blendMode": null,
+     "color": {
+      "a": 1,
+      "b": 1,
+      "g": 1,
+      "r": 1
+     },
+     "hex": "#FFFFFF",
+     "kind": "solid",
+     "opacity": 1,
+     "visible": true
+    }
+   ],
+   "isMask": false,
+   "maskType": null,
+   "maskedBy": null,
+   "opacity": 1,
+   "sharedStyles": [],
+   "strokeAlign": null,
+   "strokeCap": null,
+   "strokeDashes": [],
+   "strokeJoin": null,
+   "strokePaths": [],
+   "strokeWeights": null,
+   "strokes": []
+  },
+  "tokens": [],
+  "visible": true,
+  "warnings": [],
+  "zIndex": 0
+ },
+ {
+  "assets": [],
+  "childIds": [],
+  "confidence": 1,
+  "depth": 1,
+  "effectiveVisible": true,
+  "geometry": {
+   "absoluteBounds": {
+    "height": 70,
+    "width": 130,
+    "x": 720,
+    "y": 320
+   },
+   "absoluteRotation": 0,
+   "absoluteTransform": [
+    [
+     1,
+     0,
+     720
+    ],
+    [
+     0,
+     1,
+     320
+    ]
+   ],
+   "clipsContent": false,
+   "constraints": null,
+   "corners": [
+    {
+     "x": 720,
+     "y": 320
+    },
+    {
+     "x": 850,
+     "y": 320
+    },
+    {
+     "x": 850,
+     "y": 390
+    },
+    {
+     "x": 720,
+     "y": 390
+    }
+   ],
+   "parentRelative": {
+    "height": 70,
+    "width": 130,
+    "x": 20,
+    "y": 20
+   },
+   "relativeTransform": [
+    [
+     1,
+     0,
+     20
+    ],
+    [
+     0,
+     1,
+     20
+    ]
+   ],
+   "renderBounds": null,
+   "rotation": 0,
+   "scale": [
+    1,
+    1
+   ],
+   "size": {
+    "x": 130,
+    "y": 70
+   }
+  },
+  "id": "5:1",
+  "inferences": [],
+  "layout": {
+   "absoluteInAutoLayout": false,
+   "crossAxisAlign": null,
+   "crossAxisContent": null,
+   "crossAxisSpacing": null,
+   "itemSpacing": 0,
+   "mainAxisAlign": null,
+   "maxHeight": null,
+   "maxWidth": null,
+   "minHeight": null,
+   "minWidth": null,
+   "mode": "none",
+   "overflowScroll": null,
+   "padding": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "reverseZ": false,
+   "scrollBehavior": null,
+   "sizingHorizontal": null,
+   "sizingVertical": null,
+   "strokesIncluded": false,
+   "wrap": false
+  },
+  "name": "Linear",
+  "nodeType": "RECTANGLE",
+  "parentId": "1:1",
+  "style": {
+   "blendMode": null,
+   "cornerRadii": null,
+   "cornerSmoothing": 0,
+   "effectiveOpacity": 1,
+   "effects": [],
+   "fillPaths": [],
+   "fills": [
+    {
+     "blendMode": null,
+     "gradient": {
+      "handles": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 1,
+        "y": 1
+       },
+       {
+        "x": -0.5,
+        "y": 0.5
+       }
+      ],
+      "stops": [
+       {
+        "hex": "#6366F1",
+        "position": 0
+       },
+       {
+        "hex": "#EC4899",
+        "position": 1
+       }
+      ]
+     },
+     "kind": "gradient_linear",
+     "opacity": 1,
+     "visible": true
+    }
+   ],
+   "isMask": false,
+   "maskType": null,
+   "maskedBy": null,
+   "opacity": 1,
+   "sharedStyles": [],
+   "strokeAlign": null,
+   "strokeCap": null,
+   "strokeDashes": [],
+   "strokeJoin": null,
+   "strokePaths": [],
+   "strokeWeights": null,
+   "strokes": []
+  },
+  "tokens": [],
+  "visible": true,
+  "warnings": [],
+  "zIndex": 0
+ },
+ {
+  "assets": [],
+  "childIds": [],
+  "confidence": 1,
+  "depth": 1,
+  "effectiveVisible": true,
+  "geometry": {
+   "absoluteBounds": {
+    "height": 70,
+    "width": 130,
+    "x": 870,
+    "y": 320
+   },
+   "absoluteRotation": 0,
+   "absoluteTransform": [
+    [
+     1,
+     0,
+     870
+    ],
+    [
+     0,
+     1,
+     320
+    ]
+   ],
+   "clipsContent": false,
+   "constraints": null,
+   "corners": [
+    {
+     "x": 870,
+     "y": 320
+    },
+    {
+     "x": 1000,
+     "y": 320
+    },
+    {
+     "x": 1000,
+     "y": 390
+    },
+    {
+     "x": 870,
+     "y": 390
+    }
+   ],
+   "parentRelative": {
+    "height": 70,
+    "width": 130,
+    "x": 170,
+    "y": 20
+   },
+   "relativeTransform": [
+    [
+     1,
+     0,
+     170
+    ],
+    [
+     0,
+     1,
+     20
+    ]
+   ],
+   "renderBounds": null,
+   "rotation": 0,
+   "scale": [
+    1,
+    1
+   ],
+   "size": {
+    "x": 130,
+    "y": 70
+   }
+  },
+  "id": "5:2",
+  "inferences": [],
+  "layout": {
+   "absoluteInAutoLayout": false,
+   "crossAxisAlign": null,
+   "crossAxisContent": null,
+   "crossAxisSpacing": null,
+   "itemSpacing": 0,
+   "mainAxisAlign": null,
+   "maxHeight": null,
+   "maxWidth": null,
+   "minHeight": null,
+   "minWidth": null,
+   "mode": "none",
+   "overflowScroll": null,
+   "padding": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "reverseZ": false,
+   "scrollBehavior": null,
+   "sizingHorizontal": null,
+   "sizingVertical": null,
+   "strokesIncluded": false,
+   "wrap": false
+  },
+  "name": "Stops",
+  "nodeType": "RECTANGLE",
+  "parentId": "1:1",
+  "style": {
+   "blendMode": null,
+   "cornerRadii": null,
+   "cornerSmoothing": 0,
+   "effectiveOpacity": 1,
+   "effects": [],
+   "fillPaths": [],
+   "fills": [
+    {
+     "blendMode": null,
+     "gradient": {
+      "handles": [
+       {
+        "x": 0.5,
+        "y": 0
+       },
+       {
+        "x": 0.5,
+        "y": 1
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ],
+      "stops": [
+       {
+        "hex": "#FDE68A",
+        "position": 0
+       },
+       {
+        "hex": "#F59E0B",
+        "position": 0.3
+       },
+       {
+        "hex": "#7C2D12",
+        "position": 1
+       }
+      ]
+     },
+     "kind": "gradient_linear",
+     "opacity": 1,
+     "visible": true
+    }
+   ],
+   "isMask": false,
+   "maskType": null,
+   "maskedBy": null,
+   "opacity": 1,
+   "sharedStyles": [],
+   "strokeAlign": null,
+   "strokeCap": null,
+   "strokeDashes": [],
+   "strokeJoin": null,
+   "strokePaths": [],
+   "strokeWeights": null,
+   "strokes": []
+  },
+  "tokens": [],
+  "visible": true,
+  "warnings": [],
+  "zIndex": 1
+ },
+ {
+  "assets": [],
+  "childIds": [],
+  "confidence": 1,
+  "depth": 1,
+  "effectiveVisible": true,
+  "geometry": {
+   "absoluteBounds": {
+    "height": 70,
+    "width": 130,
+    "x": 720,
+    "y": 410
+   },
+   "absoluteRotation": 0,
+   "absoluteTransform": [
+    [
+     1,
+     0,
+     720
+    ],
+    [
+     0,
+     1,
+     410
+    ]
+   ],
+   "clipsContent": false,
+   "constraints": null,
+   "corners": [
+    {
+     "x": 720,
+     "y": 410
+    },
+    {
+     "x": 850,
+     "y": 410
+    },
+    {
+     "x": 850,
+     "y": 480
+    },
+    {
+     "x": 720,
+     "y": 480
+    }
+   ],
+   "parentRelative": {
+    "height": 70,
+    "width": 130,
+    "x": 20,
+    "y": 110
+   },
+   "relativeTransform": [
+    [
+     1,
+     0,
+     20
+    ],
+    [
+     0,
+     1,
+     110
+    ]
+   ],
+   "renderBounds": null,
+   "rotation": 0,
+   "scale": [
+    1,
+    1
+   ],
+   "size": {
+    "x": 130,
+    "y": 70
+   }
+  },
+  "id": "5:3",
+  "inferences": [],
+  "layout": {
+   "absoluteInAutoLayout": false,
+   "crossAxisAlign": null,
+   "crossAxisContent": null,
+   "crossAxisSpacing": null,
+   "itemSpacing": 0,
+   "mainAxisAlign": null,
+   "maxHeight": null,
+   "maxWidth": null,
+   "minHeight": null,
+   "minWidth": null,
+   "mode": "none",
+   "overflowScroll": null,
+   "padding": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "reverseZ": false,
+   "scrollBehavior": null,
+   "sizingHorizontal": null,
+   "sizingVertical": null,
+   "strokesIncluded": false,
+   "wrap": false
+  },
+  "name": "Radial",
+  "nodeType": "RECTANGLE",
+  "parentId": "1:1",
+  "style": {
+   "blendMode": null,
+   "cornerRadii": null,
+   "cornerSmoothing": 0,
+   "effectiveOpacity": 1,
+   "effects": [],
+   "fillPaths": [],
+   "fills": [
+    {
+     "blendMode": null,
+     "gradient": {
+      "handles": [
+       {
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "x": 1,
+        "y": 0.5
+       },
+       {
+        "x": 0.5,
+        "y": 1
+       }
+      ],
+      "stops": [
+       {
+        "hex": "#FFFFFF",
+        "position": 0
+       },
+       {
+        "hex": "#0EA5E9",
+        "position": 1
+       }
+      ]
+     },
+     "kind": "gradient_radial",
+     "opacity": 1,
+     "visible": true
+    }
+   ],
+   "isMask": false,
+   "maskType": null,
+   "maskedBy": null,
+   "opacity": 1,
+   "sharedStyles": [],
+   "strokeAlign": null,
+   "strokeCap": null,
+   "strokeDashes": [],
+   "strokeJoin": null,
+   "strokePaths": [],
+   "strokeWeights": null,
+   "strokes": []
+  },
+  "tokens": [],
+  "visible": true,
+  "warnings": [],
+  "zIndex": 2
+ },
+ {
+  "assets": [],
+  "childIds": [],
+  "confidence": 1,
+  "depth": 1,
+  "effectiveVisible": true,
+  "geometry": {
+   "absoluteBounds": {
+    "height": 70,
+    "width": 130,
+    "x": 870,
+    "y": 410
+   },
+   "absoluteRotation": 0,
+   "absoluteTransform": [
+    [
+     1,
+     0,
+     870
+    ],
+    [
+     0,
+     1,
+     410
+    ]
+   ],
+   "clipsContent": false,
+   "constraints": null,
+   "corners": [
+    {
+     "x": 870,
+     "y": 410
+    },
+    {
+     "x": 1000,
+     "y": 410
+    },
+    {
+     "x": 1000,
+     "y": 480
+    },
+    {
+     "x": 870,
+     "y": 480
+    }
+   ],
+   "parentRelative": {
+    "height": 70,
+    "width": 130,
+    "x": 170,
+    "y": 110
+   },
+   "relativeTransform": [
+    [
+     1,
+     0,
+     170
+    ],
+    [
+     0,
+     1,
+     110
+    ]
+   ],
+   "renderBounds": null,
+   "rotation": 0,
+   "scale": [
+    1,
+    1
+   ],
+   "size": {
+    "x": 130,
+    "y": 70
+   }
+  },
+  "id": "5:4",
+  "inferences": [],
+  "layout": {
+   "absoluteInAutoLayout": false,
+   "crossAxisAlign": null,
+   "crossAxisContent": null,
+   "crossAxisSpacing": null,
+   "itemSpacing": 0,
+   "mainAxisAlign": null,
+   "maxHeight": null,
+   "maxWidth": null,
+   "minHeight": null,
+   "minWidth": null,
+   "mode": "none",
+   "overflowScroll": null,
+   "padding": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "reverseZ": false,
+   "scrollBehavior": null,
+   "sizingHorizontal": null,
+   "sizingVertical": null,
+   "strokesIncluded": false,
+   "wrap": false
+  },
+  "name": "Angular",
+  "nodeType": "RECTANGLE",
+  "parentId": "1:1",
+  "style": {
+   "blendMode": null,
+   "cornerRadii": null,
+   "cornerSmoothing": 0,
+   "effectiveOpacity": 1,
+   "effects": [],
+   "fillPaths": [],
+   "fills": [
+    {
+     "blendMode": null,
+     "gradient": {
+      "handles": [
+       {
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "x": 1,
+        "y": 0.5
+       },
+       {
+        "x": 0.5,
+        "y": 1
+       }
+      ],
+      "stops": [
+       {
+        "hex": "#22C55E",
+        "position": 0
+       },
+       {
+        "hex": "#0F172A",
+        "position": 1
+       }
+      ]
+     },
+     "kind": "gradient_angular",
+     "opacity": 1,
+     "visible": true
+    }
+   ],
+   "isMask": false,
+   "maskType": null,
+   "maskedBy": null,
+   "opacity": 1,
+   "sharedStyles": [],
+   "strokeAlign": null,
+   "strokeCap": null,
+   "strokeDashes": [],
+   "strokeJoin": null,
+   "strokePaths": [],
+   "strokeWeights": null,
+   "strokes": []
+  },
+  "tokens": [],
+  "visible": true,
+  "warnings": [],
+  "zIndex": 3
+ }
+]

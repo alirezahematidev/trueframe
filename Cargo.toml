@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha2 = "0.10"
+rayon = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+geometry = { path = "crates/geometry" }
+figma-core = { path = "crates/figma-core" }
+design-parser = { path = "crates/design-parser" }
+design-graph = { path = "crates/design-graph" }
+visual-diff = { path = "crates/visual-diff" }
+
+# Image maths is unusably slow without optimisation, including in tests.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+debug = false

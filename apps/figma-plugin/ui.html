@@ -1,0 +1,46 @@
+<style>
+  body { margin: 0; padding: 16px; font: 12px/1.5 Inter, system-ui, sans-serif; color: var(--figma-color-text, #1e1e1e); background: var(--figma-color-bg, #fff); }
+  label { display: grid; gap: 4px; margin: 12px 0; }
+  input { font: inherit; color: inherit; background: var(--figma-color-bg-secondary, #f5f5f5); border: 1px solid var(--figma-color-border, #ddd); border-radius: 5px; padding: 6px 8px; }
+  button { font: inherit; font-weight: 600; width: 100%; padding: 8px; border: 0; border-radius: 5px; color: #fff; background: #1b67bd; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  small, #status { color: var(--figma-color-text-secondary, #666); }
+  #status { min-height: 36px; overflow-wrap: anywhere; }
+  #status.bad { color: var(--figma-color-text-danger, #b52526); }
+</style>
+<strong id="name">Select one frame</strong>
+<label>Key <input id="key" type="password" autocomplete="off"><small>From the settings page of the PixelForge dashboard</small></label>
+<button id="send" disabled>Send to PixelForge</button>
+<p id="status" role="status"></p>
+<small>Goes only to PixelForge on this computer. The document is not changed.</small>
+<script>
+  const ADDRESS = 'http://localhost:4777/bridge/snapshot';
+  const $ = (id) => document.getElementById(id);
+  let ready = false, busy = false;
+  const tell = (pluginMessage) => parent.postMessage({ pluginMessage }, '*');
+  const say = (text, bad) => { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; };
+  const update = () => { $('send').disabled = busy || !ready || !$('key').value.trim(); };
+  $('key').oninput = () => { tell({ type: 'key', key: $('key').value.trim() }); update(); };
+  $('send').onclick = () => { busy = true; update(); say('Reading…'); tell({ type: 'send' }); };
+
+  async function send({ snapshot, missing }) {
+    say('Sending…');
+    try {
+      const r = await fetch(ADDRESS, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${$('key').value.trim()}` }, body: JSON.stringify(snapshot) });
+      const v = await r.json();
+      if (!r.ok) say(v.error?.message ?? `PixelForge answered ${r.status}`, true);
+      else say(`Sent "${v.node}" with ${v.variables} variables.${missing ? ` ${missing} could not be read.` : ''}`);
+    } catch { say('PixelForge does not answer. Start its dashboard on port 4777.', true); }
+  }
+  onmessage = async (e) => {
+    const m = e.data.pluginMessage;
+    if (!m) return;
+    if (m.type === 'key') $('key').value = m.key;
+    if (m.type === 'selection') { ready = m.name !== null; $('name').textContent = m.name ?? (m.count ? 'Select only one frame' : 'Select one frame'); }
+    if (m.type === 'progress') say(m.text);
+    if (m.type === 'error') { say(m.text, true); busy = false; }
+    if (m.type === 'snapshot') { await send(m); busy = false; }
+    update();
+  };
+  tell({ type: 'ready' });
+</script>

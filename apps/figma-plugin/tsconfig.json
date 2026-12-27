@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target": "es2020", "lib": ["es2020"], "module": "esnext", "moduleDetection": "legacy", "strict": true, "noEmit": true, "skipLibCheck": true, "types": ["@figma/plugin-typings"], "erasableSyntaxOnly": true, "noUncheckedIndexedAccess": true },
+  "include": ["src"]
+}

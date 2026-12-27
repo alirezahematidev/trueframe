@@ -1,0 +1,47 @@
+body {
+  margin: 0;
+}
+
+.result__root {
+  position: relative;
+  width: 320px;
+  height: 200px;
+  overflow: hidden;
+  background-color: #FFFFFF;
+}
+
+.result__linear {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  width: 130px;
+  height: 70px;
+  background-image: linear-gradient(151.7deg, #6366F1 0%, #EC4899 100%);
+}
+
+.result__stops {
+  position: absolute;
+  left: 170px;
+  top: 20px;
+  width: 130px;
+  height: 70px;
+  background-image: linear-gradient(180deg, #FDE68A 0%, #F59E0B 30%, #7C2D12 100%);
+}
+
+.result__radial {
+  position: absolute;
+  left: 20px;
+  top: 110px;
+  width: 130px;
+  height: 70px;
+  background-image: radial-gradient(65px 35px at 65px 35px, #FFFFFF 0%, #0EA5E9 100%);
+}
+
+.result__angular {
+  position: absolute;
+  left: 170px;
+  top: 110px;
+  width: 130px;
+  height: 70px;
+  background-image: conic-gradient(from 90deg at 65px 35px, #22C55E 0deg, #22C15D 4.05deg, #21BE5C 8.21deg, #21BA5B 12.57deg, #20B75A 17.27deg, #20B359 22.45deg, #20AF58 28.3deg, #1FAC56 35.06deg, #1FA855 43deg, #1EA454 52.43deg, #1EA153 63.54deg, #1E9D52 76.26deg, #1D9A51 90deg, #1D9650 103.74deg, #1C924F 116.46deg, #1C8F4E 127.57deg, #1C8B4D 137deg, #1B874C 144.94deg, #1B844B 151.7deg, #1A8049 157.55deg, #1A7D48 162.73deg, #1A7947 167.43deg, #197546 171.79deg, #197245 175.95deg, #196E44 180deg, #186A43 184.05deg, #186742 188.21deg, #176341 192.57deg, #176040 197.27deg, #175C3F 202.45deg, #16583E 208.3deg, #16553C 215.06deg, #15513B 223deg, #154D3A 232.43deg, #154A39 243.54deg, #144638 256.26deg, #144337 270deg, #133F36 283.74deg, #133B35 296.46deg, #133834 307.57deg, #123433 317deg, #123032 324.94deg, #112D31 331.7deg, #11292F 337.55deg, #11262E 342.73deg, #10222D 347.43deg, #101E2C 351.79deg, #0F1B2B 355.95deg, #0F172A 360deg);
+}
