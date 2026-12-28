@@ -84,6 +84,14 @@ export type ElementCaptureOptions = Omit<CaptureOptions, 'rootSelector' | 'fullP
 };
 export type ElementCapture = Capture & { root: ElementInfo; /** What the selectors of `parts` found. */ parts: Map<string, number | null>; /** Colour that it lies on. */ behind: string | null };
 
+/**
+ * How Chromium is started, so that the same page gives the same pixels on every machine. Font hinting and colour
+ * profiles vary by machine: headless Chromium on Linux hints fully and places glyphs on whole pixels, on macOS it
+ * does neither. Partial raster reuses tiles, which changed a few anti-aliased pixels in about one capture in ten.
+ * Whoever draws a picture to compare a capture with has to start the browser the same way.
+ */
+export const STEADY = ['--font-render-hinting=none', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-partial-raster'] as const;
+
 /** Keeps one browser per engine open; every capture gets a fresh, isolated context. */
 export class BrowserRunner {
   readonly #browsers = new Map<BrowserName, Promise<Browser>>();
@@ -91,9 +99,7 @@ export class BrowserRunner {
   #browser(name: BrowserName): Promise<Browser> {
     let b = this.#browsers.get(name);
     if (!b) {
-      // Font hinting and colour profiles vary by machine. Partial raster reuses tiles, which
-      // changed a few anti-aliased pixels in about one capture in ten.
-      const args = name === 'chromium' ? ['--font-render-hinting=none', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-partial-raster'] : [];
+      const args = name === 'chromium' ? [...STEADY] : [];
       b = TYPES[name].launch({ args }).then((x) => {
         x.on('disconnected', () => this.#browsers.delete(name));
         return x;

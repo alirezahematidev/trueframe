@@ -186,13 +186,18 @@ test('a component without a match is found by its looks on a page of the app', a
   expect(await look.locator('.alikes').innerText()).toMatch(/Figma\s+Your app\s+Cta\s+src\/Cta\.tsx\s+Use\s+look=solid\s+wide=true\s+Same height, background, corners/);
   expect(await look.locator('.sides svg[role=img]').count()).toBe(2);
   expect(await w.locator('.parts a').innerText()).toContain('looks like Cta');
+  const fields: number[][] = [];
   for (const width of [1440, 1024, 390]) {
     await w.setViewportSize({ width, height: 1000 });
     if (width === 390) await w.locator('.parts a').click();
     await look.waitFor();
     if (process.env['LOOK']) await w.screenshot({ path: `${process.env['LOOK']}/by-look-${width}.png`, fullPage: true });
-    expect(await w.evaluate(() => [...document.querySelectorAll('.by-look *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !(e instanceof SVGElement)).map((e) => e.outerHTML.slice(0, 100)))).toEqual([]);
+    expect(await w.evaluate(() => [...document.querySelectorAll('.by-look *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !(e instanceof SVGElement) && !(e instanceof HTMLInputElement)).map((e) => e.outerHTML.slice(0, 100)))).toEqual([]);
+    // A field scrolls an address that is longer than itself, and how long one is depends on the font of the machine. The field itself has to fit.
+    fields.push(await address.evaluate((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('.by-look')!.getBoundingClientRect()]; return [Math.round(a.left - b.left), Math.round(b.right - a.right), Math.round(a.width)]; }));
   }
+  // The field is inside of the panel at every width, and never as narrow as a short address.
+  for (const [left, right, wide] of fields) expect([left! >= 0, right! >= 0, wide! >= 240]).toEqual([true, true, true]);
   // Chosen by a person, and still only a draft.
   await look.getByRole('button', { name: 'Use Cta' }).click();
   await look.waitFor({ state: 'detached' });

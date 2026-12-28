@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { bar, content, figma, homeLine, homeStrip, L, looseBar, mockup, namedBar, screen, systemKeyboard, T, type Layer } from '../fixtures/phone/design.ts';
 import { createPlan, describeRun, DevServers, serveFolder, Workflows } from '../packages/agent-workflows/src/index.ts';
 import { findComponents, findTokens, inspectProject, ProjectFiles } from '../packages/project-analyzer/src/index.ts';
 import type { FrameReport } from '../packages/visual-testing/src/index.ts';
-import { draw } from './support/draw.ts';
+import { draw, drawingBrowser } from './support/draw.ts';
 import { visualHarness } from './support/harness.ts';
 import { generateFor, htmlProject, writeFiles } from './support/project.ts';
 
@@ -17,7 +17,7 @@ const folder = () => { const root = mkdtempSync(join(h.dir, 'site-')); htmlProje
 const byId = new Map<string, object>();
 let n = 0;
 beforeAll(async () => {
-  [h, browser] = await Promise.all([visualHarness({ many: true }), chromium.launch()]);
+  [h, browser] = await Promise.all([visualHarness({ many: true }), drawingBrowser()]);
   fonts = await serveFolder(folder());
   h.figma.state.nodes = (ids) => ({ name: 'Phones', lastModified: '2026-01-01', version: '1', nodes: Object.fromEntries(ids.map((id) => [id, { document: byId.get(id), components: {}, componentSets: {}, styles: {} }])) });
 });

@@ -60,10 +60,13 @@ followed it, also after the server of the agent was started again in the middle.
 - **The Figma plugin inside Figma.** It was tested with its real window and a real server,
   but an imitation of Figma's plugin API.
 - **The language model with a real account.** It was tested against an imitation.
-- **The CI and release workflows.** CI ran on GitHub. On Linux, five tests of the last run that
-  was looked at failed (one of the dashboard, four of building for a device) and were not
-  looked into yet. The release workflow has not run, and nothing was published to npm. The way
-  files are watched on Linux was only tested on macOS.
+- **The CI and release workflows.** CI ran on GitHub. On Linux, five tests failed for two
+  reasons that lay in the tests: four drew their picture of the design with a browser that was
+  started otherwise than the one that captures, which on Linux gives other pixels for the same
+  words, and one took a long address in a text field for something that does not fit. Both were
+  changed, on a Mac: whether Linux agrees shows in the next run. The release workflow has not
+  run, and nothing was published to npm. The way files are watched on Linux was only tested on
+  macOS.
 - **Figma's real limits.** Staying below them, waiting and refusals were tested against an
   imitation that answers as Figma documents it.
 - **Reconnecting inside Claude Code.** It was tested through the protocol, with a client that
