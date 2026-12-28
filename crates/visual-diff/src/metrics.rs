@@ -284,7 +284,7 @@ pub(crate) fn edges_in(m: &Maps, area: (usize, usize, usize, usize)) -> Edges {
                 }
             }
         }
-        (n > 0).then(|| hit as f64 / n as f64)
+        (n > 0).then_some(hit as f64 / n as f64)
     };
     let (r, p) = (share(&m.edge_ref, &m.edge_act), share(&m.edge_act, &m.edge_ref));
     // One side having no edges at all is a total miss, unless neither has any.

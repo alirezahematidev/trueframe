@@ -66,7 +66,9 @@ test('runs a script, hides credentials from it and stops it', async () => {
   await expect(d.start({ projectRoot: dir.path, script: 'dev; rm -rf /', scripts, packageManager: 'npm' })).rejects.toMatchObject({ code: 'script_not_found' });
 });
 
-test.each([['on another kind of address', { host: '::1', ipv6Only: true }], ['on every address', { host: '::' }]])('is not misled by a server that shares its port %s', async (_, where) => {
+// Linux refuses the second one: a server on every address has the port for itself there.
+const SHARED: [string, { host: string; ipv6Only?: boolean }][] = [['on another kind of address', { host: '::1', ipv6Only: true }], ...(process.platform === 'linux' ? [] : [['on every address', { host: '::' }] as [string, { host: string }]])];
+test.each(SHARED)('is not misled by a server that shares its port %s', async (_, where) => {
   const port = 3009;
   const other = createServer((_, r) => r.end('other'));
   await new Promise<void>((ok, bad) => { other.once('error', bad); other.listen({ port, ...where }, ok); });

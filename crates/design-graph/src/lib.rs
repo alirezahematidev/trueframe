@@ -246,7 +246,7 @@ impl Graph {
                 "nodes": ns.iter().take(20).map(|n| self.row(n)).collect::<Vec<_>>(),
             }))
         }).collect();
-        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found.sort_by_key(|a| std::cmp::Reverse(a.0));
         Ok(found.into_iter().map(|(_, v)| v).collect())
     }
 
