@@ -27,6 +27,8 @@ pub struct RegionScore {
     pub max_delta_e: f64,
     pub ssim: f64,
     pub edge_similarity: f64,
+    /// Share of the region that was left out. The other numbers are about the rest.
+    pub ignored_percent: f64,
 }
 
 /// Groups mismatched pixels, joining those within `merge_distance`. Returns the
@@ -83,7 +85,7 @@ pub fn find(m: &Maps, o: &Options) -> (Vec<Mismatch>, usize) {
     (out, total)
 }
 
-/// Regions entirely outside the image are left out.
+/// Regions entirely outside the image, or without a pixel that counts, are not scored.
 pub fn score(m: &Maps, named: &[NamedRegion]) -> Vec<RegionScore> {
     use rayon::prelude::*;
     named.par_iter().filter_map(|r| {
@@ -92,8 +94,10 @@ pub fn score(m: &Maps, named: &[NamedRegion]) -> Vec<RegionScore> {
         let (x1, y1) = (clamp(r.rect.right().ceil(), m.width), clamp(r.rect.bottom().ceil(), m.height));
         if x1 <= x0 || y1 <= y0 { return None; }
         let (mut diff, mut over, mut tot, mut de, mut max, mut ssim) = (0usize, 0usize, 0u64, 0f64, 0f32, 0f64);
+        let mut n = 0usize;
         for y in y0..y1 {
-            for i in y * m.width + x0..y * m.width + x1 {
+            for i in (y * m.width + x0..y * m.width + x1).filter(|i| m.counts(*i)) {
+                n += 1;
                 diff += (m.channel[i] > 0) as usize;
                 over += m.mismatch[i] as usize;
                 tot += m.total[i] as u64;
@@ -102,7 +106,9 @@ pub fn score(m: &Maps, named: &[NamedRegion]) -> Vec<RegionScore> {
                 ssim += m.ssim[i] as f64;
             }
         }
-        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        if n == 0 { return None; }
+        let ignored_percent = 100.0 * (1.0 - n as f64 / ((x1 - x0) * (y1 - y0)) as f64);
+        let n = n as f64;
         Some(RegionScore {
             id: r.id.clone(),
             rect: Rect::new(x0 as f64, y0 as f64, (x1 - x0) as f64, (y1 - y0) as f64),
@@ -113,6 +119,7 @@ pub fn score(m: &Maps, named: &[NamedRegion]) -> Vec<RegionScore> {
             max_delta_e: max as f64,
             ssim: ssim / n,
             edge_similarity: edges_in(m, (x0, y0, x1, y1)).similarity,
+            ignored_percent,
         })
     }).collect()
 }

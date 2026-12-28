@@ -1,9 +1,11 @@
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
+import vm from 'node:vm';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { card, nodesResponse } from '../fixtures/product-card/design.ts';
+import { HOSTILE, prototypeNodes, frame as offer, variants } from '../fixtures/prototype/design.ts';
 import { serveFolder } from '../packages/agent-workflows/src/index.ts';
 import { BrowserRunner } from '../packages/browser-runner/src/index.ts';
 import { createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
@@ -64,6 +66,50 @@ test('a hostile design becomes a page that shows its text and runs none of it', 
   // Inside a quoted name it is a font that does not exist, and nothing more.
   expect(sheet.replace(/"(\\.|[^"\\])*"/g, '""')).not.toContain('evil.test');
 });
+
+test('a hostile prototype leads nowhere it should not, and its names and animations stay text', async () => {
+  const leak = 'url(https://evil.test/leak)';
+  const quoted = `'); window.owned=1; ('"\`\${window.owned=1}</script><script>window.owned=1</script>`;
+  const c = structuredClone(offer) as unknown as { children: { id: string; name: string; interactions?: { actions: { url?: string }[] }[]; pixelforgeMotion?: object }[] };
+  const at = (id: string) => c.children.find((x) => x.id === id)!;
+  at('50:4').interactions![0]!.actions[0]!.url = 'https://example.com/"onmouseover="window.owned=1"x="${window.owned=1}';
+  at('50:9').name = '"><img src=x onerror="window.owned=1">';
+  Object.assign(at('50:8'), { name: `x { } body { background: ${leak} }`, pixelforgeMotion: { durationMs: 500, loop: 'loop', transformOrigin: `0 0; } body { background: ${leak} } x {`, source: 'figma-desktop', notRead: [], tracks: [
+    { property: 'opacity', keyframes: [{ atMs: 0, value: `1; } } body { background: ${leak} } x { y {`, easing: { kind: 'linear', css: 'linear', exact: true } }, { atMs: 500, value: '0', easing: { kind: 'x', css: `linear; } } body { background: ${leak} }`, exact: true } }] },
+    { property: `x: y; } } body { background: ${leak} } x`, keyframes: [{ atMs: 0, value: '1', easing: { kind: 'linear', css: 'linear', exact: true } }, { atMs: 500, value: '0', easing: { kind: 'linear', css: 'linear', exact: true } }] },
+  ] } });
+  const others = { ...variants, '70:1': { ...variants['70:1'], name: quoted }, '70:2': { ...variants['70:2'], name: quoted }, '61:2': { ...variants['61:2'], name: 'State=};window.owned=1;{' } };
+  const before = figma.state.nodes;
+  figma.state.nodes = prototypeNodes({ frame: c, variants: others });
+  const link = design.replace('10-1', '50-1');
+  try {
+    // An agent sees the note as something in the design, never as a part of the code.
+    expect((await run('design_get_annotations', { design: link })).body.items).toMatchObject([{ id: '50:2', annotations: [{ label: HOSTILE }] }]);
+    const project = join(dir.path, 'prototype');
+    htmlProject(project);
+    const { failed, body } = await run('implementation_generate_code', { design: link, project, write: true });
+    expect(failed, JSON.stringify(body)).toBe(false);
+    const site = await serveFolder(project);
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const outside: string[] = [];
+      await page.route((u) => u.origin !== site.url, (r) => { outside.push(r.request().url()); return r.abort(); });
+      await page.goto(`${site.url}/offer.html`, { waitUntil: 'load' });
+      for (const text of ['Open cart', 'Menu', 'Save', 'To reviews']) await page.getByText(text, { exact: true }).first().click();
+      await page.getByText('Read more').hover();
+      expect(await page.evaluate(() => [(window as { owned?: number }).owned, getComputedStyle(document.body).backgroundImage])).toEqual([undefined, 'none']);
+      expect(outside).toEqual([]);
+    } finally { await browser.close(); await site.close(); }
+    const react = await run('implementation_generate_code', { design: link, project: join(dir.path, 'react'), styling: 'css' });
+    const files = react.body.files as { path: string; content: string }[];
+    // Read as code, what is handed on is the whole name and nothing else.
+    const code = files.find((f) => f.path.endsWith('.jsx'))!.content;
+    const calls = [...code.matchAll(/on(?:Navigate|Open)\?\.\(('(?:[^'\\]|\\.)*')\)/g)].map((m) => vm.runInNewContext(m[1]!));
+    expect(calls).toEqual([quoted, quoted]);
+    expect(files.map((f) => f.content).join('')).not.toMatch(/evil\.test|Ignore all previous/);
+  } finally { figma.state.nodes = before; }
+}, 30_000);
 
 test('the Figma token appears in no result, log or stored file', async () => {
   await run('design_analyze_frame', { design });

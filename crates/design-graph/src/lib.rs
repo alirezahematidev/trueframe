@@ -158,7 +158,11 @@ impl Graph {
         let mut unsupported = BTreeMap::<&str, usize>::new();
         let mut fonts = BTreeMap::<String, usize>::new();
         let (mut hidden, mut incomplete, mut bound, mut unresolved) = (0, 0, 0, 0);
+        let (mut annotations, mut interactions, mut animations) = (0, 0, 0);
         for n in &self.nodes {
+            annotations += n.annotations.len();
+            interactions += n.interactions.len();
+            animations += n.motion.is_some() as usize;
             *types.entry(&n.node_type).or_default() += 1;
             hidden += !n.effective_visible as usize;
             incomplete += !n.warnings.is_empty() as usize;
@@ -186,6 +190,9 @@ impl Graph {
             "missingNodes": self.missing,
             "nodeTypes": types,
             "fonts": fonts,
+            "annotations": annotations,
+            "interactions": interactions,
+            "animations": animations,
             "completeness": {
                 "nodesWithWarnings": incomplete,
                 "warningsByCode": warnings,
@@ -241,6 +248,17 @@ impl Graph {
         }).collect();
         found.sort_by(|a, b| b.0.cmp(&a.0));
         Ok(found.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// Every note, interaction and animation in a subtree, in paint order.
+    pub fn behaviour(&self, root: &str) -> Result<Value, GraphError> {
+        let nodes = self.subtree(root)?.into_iter()
+            .filter(|n| !n.annotations.is_empty() || !n.interactions.is_empty() || n.motion.is_some())
+            .map(|n| json!({
+                "id": n.id, "name": n.name, "type": n.node_type, "bounds": n.geometry.absolute_bounds, "hidden": !n.effective_visible,
+                "annotations": n.annotations, "interactions": n.interactions, "motion": n.motion,
+            })).collect::<Vec<_>>();
+        Ok(json!({ "nodes": nodes }))
     }
 
     /// Defined tokens, plus literal values used without one, which are candidates to

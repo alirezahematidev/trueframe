@@ -214,6 +214,7 @@ fn instances_carry_component_metadata_and_nesting() {
     }), &ctx);
     let c = ns[0].component.as_ref().unwrap();
     assert_eq!(c.component_set_name.as_deref(), Some("Button"));
+    assert_eq!(c.component_set_key.as_deref(), Some("s"));
     assert_eq!((c.properties[0].name.as_str(), c.properties[0].id.as_deref()), ("Label", Some("4:0")));
     assert_eq!(c.overrides[0].fields, ["characters"]);
     let inner = &ns[1];
@@ -269,4 +270,128 @@ fn repeated_bindings_and_default_fields_are_not_noise() {
     assert!(find(&ns, "3").geometry.arc.is_none() && find(&ns, "3").assets.is_empty());
     assert!(find(&ns, "4").geometry.arc.is_some());
     assert_eq!(find(&ns, "4").assets[0].kind, "vector");
+}
+
+#[test]
+fn a_prototype_is_read_with_its_times_and_curves() {
+    let node = |interactions: Value, more: Value| {
+        let mut v = json!({"id": "1:1", "type": "FRAME", "name": "Button", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "interactions": interactions});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        parse(v).remove(0)
+    };
+    let go = |navigation: &str, transition: Value| json!({"type": "NODE", "destinationId": "2:1", "navigation": navigation, "transition": transition});
+    // As Figma answered for a real file: seconds here, and milliseconds in the older field.
+    let n = node(json!([{"trigger": {"type": "ON_HOVER"}, "actions": [go("CHANGE_TO", json!({"type": "SMART_ANIMATE", "easing": {"type": "EASE_OUT"}, "duration": 0.05000000074505806}))]}]),
+        json!({"transitionNodeID": "2:1", "transitionDuration": 50, "transitionEasing": "EASE_OUT"}));
+    let a = &n.interactions[0].actions[0];
+    assert_eq!((n.interactions[0].trigger.as_str(), a.kind.as_str(), a.destination_id.as_deref()), ("hover", "change_to", Some("2:1")));
+    let t = a.transition.as_ref().unwrap();
+    assert_eq!((t.kind.as_str(), t.duration_ms, t.easing.css.as_str(), t.easing.exact), ("smart_animate", 50.0, "ease-out", true));
+    assert!(n.warnings.is_empty(), "{:?}", n.warnings);
+
+    // As documented, in milliseconds. And one that is really that short.
+    let ms = |d: f64, legacy: f64| node(json!([{"trigger": {"type": "ON_CLICK"}, "actions": [go("NAVIGATE", json!({"type": "PUSH", "direction": "LEFT", "duration": d, "easing": {"type": "LINEAR"}}))]}]),
+        json!({"transitionNodeID": "2:1", "transitionDuration": legacy})).interactions[0].actions[0].transition.clone().unwrap();
+    assert_eq!((ms(300.0, 300.0).duration_ms, ms(5.0, 5.0).duration_ms, ms(0.3, 300.0).duration_ms), (300.0, 5.0, 300.0));
+    assert_eq!(ms(300.0, 300.0).direction.as_deref(), Some("left"));
+
+    let n = node(json!([
+        {"trigger": {"type": "AFTER_TIMEOUT", "timeout": 0.8}, "actions": [{"type": "BACK"}, null]},
+        {"trigger": {"type": "ON_KEY_DOWN", "device": "KEYBOARD", "keyCodes": [27]}, "actions": [{"type": "CLOSE"}]},
+        {"trigger": {"type": "ON_CLICK"}, "action": {"type": "URL", "url": "https://example.com", "openInNewTab": true}},
+        {"trigger": {"type": "ON_CLICK"}, "actions": [{"type": "SET_VARIABLE", "variableId": "V"}, {"type": "TELEPORT"}]},
+        {"trigger": {"type": "ON_CLICK"}, "actions": []}, {"trigger": null, "actions": []},
+    ]), json!({}));
+    let kinds: Vec<_> = n.interactions.iter().map(|i| (i.trigger.as_str(), i.actions.iter().map(|a| a.kind.as_str()).collect::<Vec<_>>())).collect();
+    assert_eq!(kinds, [("delay", vec!["back"]), ("key", vec!["close"]), ("click", vec!["url"]), ("click", vec!["set_variable", "unknown"])]);
+    assert_eq!((n.interactions[0].delay_ms, &n.interactions[1].key_codes[..]), (Some(800.0), &[27][..]));
+    assert!(n.interactions[2].actions[0].new_tab);
+    // What is not modelled is kept, and said.
+    assert_eq!(n.interactions[3].actions[0].detail.as_ref().unwrap()["variableId"], "V");
+    assert_eq!(codes(&n), ["unknown_value"]);
+}
+
+#[test]
+fn springs_and_curves_become_css() {
+    let css = |e: Value, ms: f64| easing::easing(&e, ms, &mut Vec::new());
+    let c = css(json!({"type": "CUSTOM_CUBIC_BEZIER", "easingFunctionCubicBezier": {"x1": 0.2, "y1": -0.33333333, "x2": 0.4, "y2": 1.5}}), 200.0);
+    assert_eq!((c.css.as_str(), c.exact), ("cubic-bezier(0.2, -0.3333, 0.4, 1.5)", true));
+    let values = |e: Easing| -> Vec<f64> { e.css["linear(".len()..e.css.len() - 1].split(", ").map(|n| n.parse().unwrap()).collect() };
+    let bouncy = values(css(json!({"type": "CUSTOM_SPRING", "easingFunctionSpring": {"mass": 1, "stiffness": 600, "damping": 15}}), 800.0));
+    assert_eq!((bouncy[0], *bouncy.last().unwrap()), (0.0, 1.0));
+    assert!(bouncy.iter().any(|v| *v > 1.2), "it overshoots");
+    let stiff = values(css(json!({"type": "CUSTOM_SPRING", "easingFunctionSpring": {"mass": 1, "stiffness": 100, "damping": 40}}), 2000.0));
+    assert!(stiff.windows(2).all(|p| p[0] <= p[1]), "one with much damping does not");
+    // Named by Figma, whose numbers it does not publish.
+    assert!(!css(json!({"type": "GENTLE"}), 500.0).exact);
+}
+
+#[test]
+fn annotations_are_kept_as_written() {
+    let ns = parse(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "annotations": [
+        {"label": "Sticky on scroll", "properties": [{"type": "width"}, {"type": "itemSpacing"}]},
+        {"label": "x", "labelMarkdown": "**x**", "category": "Behaviour"}, {"label": " ", "properties": []},
+    ]}));
+    assert_eq!(ns[0].annotations, [
+        Annotation { label: Some("Sticky on scroll".into()), properties: vec!["width".into(), "itemSpacing".into()], category: None },
+        Annotation { label: Some("**x**".into()), properties: vec![], category: Some("Behaviour".into()) },
+    ]);
+    assert!(ns[0].warnings.is_empty());
+}
+
+#[test]
+fn a_variable_that_could_not_be_named_says_why_and_costs_no_confidence() {
+    let ctx = Context { variables: Some(Variables(serde_json::from_value(json!({
+        "variables": {"V:1": {"id": "V:1", "name": "color/bg", "variableCollectionId": "", "resolvedType": "COLOR", "valuesByMode": {"": {"r": 1, "g": 1, "b": 1, "a": 1}}}},
+        "variableCollections": {"": {"id": "", "name": "", "defaultModeId": "", "modes": [{"modeId": "", "name": ""}]}},
+        "pixelforgeUnnamed": {"V:2": "two names are possible"},
+    })).unwrap())), ..Default::default() };
+    let bound = |id: &str| json!({"type": "VARIABLE_ALIAS", "id": id});
+    let ns = parse_tree(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "boundVariables": {"fills": [bound("V:1")], "itemSpacing": bound("V:2"), "opacity": bound("V:3")}}), &ctx);
+    let t = |p: &str| ns[0].tokens.iter().find(|t| t.property == p).unwrap();
+    assert_eq!((t("fills[0]").name.as_deref(), t("fills[0]").collection.as_deref(), t("fills[0]").mode.as_deref()), (Some("color/bg"), None, None));
+    assert_eq!(t("fills[0]").value, Some(json!("#FFFFFF")));
+    assert_eq!(t("itemSpacing").unresolved_reason.as_deref(), Some("two names are possible"));
+    assert_eq!(codes(&ns[0]), ["unresolved_variable"], "only for the one nobody knows");
+}
+
+#[test]
+fn keyframes_become_the_css_properties_they_move() {
+    let key = |at: f64, value: f64, easing: &str| json!({"timelinePosition": at, "value": value, "easing": {"type": easing}});
+    let binding = |base: f64, op: &str, keys: Vec<Value>| json!({"baseValue": base, "timelineDuration": 2, "tracks": [{"id": "t", "keyframeOperation": op, "keyframes": keys}]});
+    let motion = |animations: Value| parse(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "pixelforgeMotion": {"animations": animations, "loop": "loop"}})).remove(0);
+    let n = motion(json!({
+        "OPACITY": binding(1., "SET", vec![key(1., 1., "LINEAR"), key(0., 0., "EASE_OUT")]),
+        "TRANSLATION_X": binding(40., "SET", vec![key(0., 20., "EASE_OUT"), key(0.5, 40., "LINEAR")]),
+        "TRANSLATION_Y": binding(8., "OFFSET", vec![key(0., 16., "EASE_OUT"), key(0.5, 0., "LINEAR")]),
+        "ROTATION": binding(0., "OFFSET", vec![key(0., 0., "HOLD"), key(2., 90., "LINEAR")]),
+        "WIDTH": binding(100., "SCALE", vec![key(0., 0.5, "LINEAR"), key(2., 1., "LINEAR")]),
+        "PATH_TRIM_END": binding(1., "SET", vec![key(0., 0., "LINEAR")]), "fills": [{"tracks": []}], "strokes": [],
+    }));
+    let m = n.motion.unwrap();
+    assert_eq!((&m["durationMs"], &m["loop"]), (&json!(2000.0), &json!("loop")));
+    assert_eq!(m["notRead"], json!(["fills", "path_trim_end"]));
+    let track = |p: &str| m["tracks"].as_array().unwrap().iter().find(|t| t["property"] == p).unwrap()["keyframes"].as_array().unwrap()
+        .iter().map(|k| format!("{}: {} {}", k["atMs"], k["value"].as_str().unwrap(), k["easing"]["css"].as_str().unwrap())).collect::<Vec<_>>();
+    assert_eq!(track("opacity"), ["0.0: 0 ease-out", "1000.0: 1 linear"]);
+    assert_eq!(track("translate"), ["0.0: -20px 16px ease-out", "500.0: 0px 0px linear"]);
+    assert_eq!(track("rotate"), ["0.0: 0deg step-end", "2000.0: -90deg linear"]);
+    assert_eq!(track("width"), ["0.0: 50px linear", "2000.0: 100px linear"]);
+
+    // Axes that move at their own pace are sampled, and are where they should be in between.
+    let m = motion(json!({
+        "SCALE_X": binding(1., "SET", vec![key(0., 0., "LINEAR"), key(2., 1., "LINEAR")]),
+        "SCALE_Y": binding(1., "SET", vec![key(1., 0., "LINEAR"), key(2., 1., "LINEAR")]),
+    })).motion.unwrap();
+    let k = &m["tracks"][0]["keyframes"];
+    assert_eq!((k.as_array().unwrap().len(), &k[20]["value"], &k[30]["value"], &k[40]["value"]), (41, &json!("0.5 0"), &json!("0.75 0.5"), &json!("1 1")));
+    assert!(motion(json!({})).motion.is_none());
+}
+
+#[test]
+fn curves_have_the_values_css_gives_them() {
+    use easing::Curve;
+    let c = Curve::Bezier(0.42, 0.0, 0.58, 1.0);
+    assert!((c.at(0.5) - 0.5).abs() < 1e-6 && (c.at(0.25) - 0.1292).abs() < 1e-3, "{}", c.at(0.25));
+    assert_eq!((Curve::Hold.at(0.99), Curve::Hold.at(1.0), Curve::Samples(vec![0.0, 2.0, 1.0]).at(0.75)), (0.0, 1.0, 1.5));
 }

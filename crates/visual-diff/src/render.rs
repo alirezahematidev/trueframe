@@ -18,6 +18,8 @@ pub fn write(dir: &Path, a: &RgbaImage, b: &RgbaImage, m: &Maps, o: &Options) ->
             let t = ((d - o.delta_e_threshold) / 50.0).clamp(0.0, 1.0);
             return Rgb([255, (210.0 * (1.0 - t)) as u8, 0]);
         }
+        // Stripes: nobody should take this for an area without differences.
+        if !m.counts(i) { return if (x + y) / 6 % 2 == 0 { Rgb([214, 219, 232]) } else { Rgb([232, 235, 243]) }; }
         let p = px(&fa, x, y).unwrap_or(Rgb([255; 3]));
         let l = (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) >> 8;
         let v = (200 + l * 55 / 255) as u8;

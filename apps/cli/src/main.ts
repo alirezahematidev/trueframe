@@ -1,13 +1,18 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { Config } from '@pixelforge/platform';
+import type { Connection } from '@pixelforge/platform/agents';
 import { PixelForgeError } from '@pixelforge/shared-types';
 
 const HELP = `pixelforge <command>
 
+  init                           Set PixelForge up in this app: its settings file, its folder and Claude Code
+  dashboard [--port 4777]        Open the dashboard, and connect the agents that work in this app
   mcp                            Serve the tools to a coding agent over stdin and stdout
-  dashboard [--port 4777]        Open the dashboard on this machine
+  connect [--print]              Add PixelForge to the app's .mcp.json, or show the entry for other agents
   run <figma link> <project>     Build a frame in a project, check it against Figma and correct it
       --allow write,run          What it may do; without this it only says what it needs
       --url <address>            Check and correct a page that exists, instead of writing a component
@@ -32,14 +37,82 @@ const onStop = (f: () => Promise<unknown>) => {
   process.on('SIGINT', stop).on('SIGTERM', stop);
 };
 
+/** How to call this again. A command installed in an app is only found through npx. */
+const me = process.env['npm_command'] === 'exec' ? 'npx pixelforge' : 'pixelforge';
+const near = (path: string) => { const r = relative(process.cwd(), path); return r && !r.startsWith('..') ? r : path; };
+/** What to tell about Claude Code, or nothing if there is nothing to do. */
+function sayConnection(c: Connection): string[] {
+  switch (c.state) {
+    case 'added': return [`Claude Code: PixelForge was added to ${near(c.file)}. Start Claude Code in this app and approve it once.`];
+    case 'unreadable': return [`Claude Code: ${near(c.file)} is not valid, so it was left as it is. Correct it, then run: ${me} connect`];
+    case 'not-installed': return [`Claude Code: PixelForge is not installed in this app, so it was not added to .mcp.json. Run \`npm install -D pixelforge\`, or \`${me} connect --print\` for another way.`];
+    default: return [];
+  }
+}
+
 async function dashboard(port: string | undefined) {
-  const [{ createPlatform, loadConfig }, { DEFAULT_PORT, startApi }] = await Promise.all([import('@pixelforge/platform'), import('@pixelforge/api')]);
-  const n = Number(port ?? DEFAULT_PORT);
-  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new PixelForgeError('bad_request', `${port} is not a port`);
-  const platform = createPlatform(loadConfig());
-  const api = await startApi(platform, { port: n }).catch(async (e: unknown) => { await platform.close(); throw e; });
-  console.log(`PixelForge dashboard\n\n  ${api.loginUrl}\n\nThis link signs you in, so keep it to yourself. Stop with Ctrl+C.`);
+  const [{ connectAgents, createPlatform, homeOf, knownProjects, loadConfig }, { startApi }] = await Promise.all([import('@pixelforge/platform'), import('@pixelforge/api')]);
+  // Outside of an app, it opens the one that was chosen last.
+  const here = loadConfig(process.env, process.cwd(), { adopt: true });
+  const last = here.root ? undefined : knownProjects(homeOf(process.env))[0]?.root;
+  const config = last === undefined ? here : here.forProject(last);
+  const n = port === undefined ? config.port : Number(port);
+  if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > 65535)) throw new PixelForgeError('bad_request', `${port} is not a port`);
+  const platform = createPlatform(config);
+  const api = await startApi(platform, { ...(n === undefined ? {} : { port: n }) }).catch(async (e: unknown) => { await platform.close(); throw e; });
   onStop(async () => { await api.close(); await platform.close(); });
+  const notes = config.root ? [`Project: ${near(config.root)}`, `Data: ${near(config.dataDir)}`] : ['Choose your project in the dashboard. What PixelForge stores about it goes into .pixelforge in its folder.'];
+  if (config.imported) notes.push('Your settings for this app were taken over from ~/.pixelforge.');
+  if (config.asks.length) notes.push(`${config.asks[0]!.from} asks to ${config.asks.map((a) => a.label).join(', ')}. Nothing of that holds until you allow it in the dashboard.`);
+  // Agents must not keep someone from opening the dashboard.
+  const { claude, agents, error } = connectAgents(config);
+  if (claude) notes.push(...sayConnection(claude));
+  if (agents.length) notes.push(`Reconnecting ${agents.map((a) => a.client ?? 'an agent').join(', ')} with these settings.`);
+  if (error) notes.push(`Agents could not be connected: ${error}`);
+  console.log(`PixelForge dashboard\n\n  ${api.loginUrl}\n\nThis link signs you in, so keep it to yourself. Stop with Ctrl+C.\n\n${notes.join('\n')}`);
+}
+
+/** What is still missing, and then what all of this is for. */
+function sayNext(config: Config, missing: number): string {
+  const steps = [
+    ...(missing ? ['Get what is marked as missing above. Nothing works without it.'] : []),
+    ...(config.figmaToken ? [] : [`Let it read Figma: ${me} dashboard, then Settings › Figma. Or set FIGMA_TOKEN.`]),
+    'Start your app as usual, so that a result can be checked on the running page.',
+    'In Claude Code, paste the Figma link of a feature and say what you want.\n     /mcp__pixelforge__design <link> goes through every step.',
+  ];
+  return `Next:\n${steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`;
+}
+
+async function connect(print: boolean): Promise<number> {
+  const { connectClaude, findRoot, MCP_ENTRY } = await import('@pixelforge/platform');
+  const root = findRoot(process.cwd(), process.env, true) ?? process.cwd();
+  if (print) {
+    // Without a package in the app, only this very file is known to be PixelForge.
+    const installed = existsSync(join(root, 'node_modules/pixelforge/package.json'));
+    const entry = installed ? MCP_ENTRY : { type: 'stdio', command: process.execPath, args: [fileURLToPath(import.meta.url), 'mcp'] };
+    console.log(JSON.stringify({ mcpServers: { pixelforge: entry } }, null, 2));
+    return 0;
+  }
+  const c = connectClaude(root, { write: true });
+  console.log([...sayConnection(c), ...(c.state === 'present' ? [`Claude Code already knows PixelForge from ${near(c.file)}.`] : [])].join('\n'));
+  return c.state === 'added' || c.state === 'present' ? 0 : 2;
+}
+
+async function init(): Promise<number> {
+  const { CONFIG_FILE, findRoot, loadConfig } = await import('@pixelforge/platform');
+  const root = findRoot(process.cwd(), process.env, true) ?? process.cwd();
+  const file = join(root, CONFIG_FILE);
+  if (existsSync(file)) console.log(`${near(file)} is there already and stays as it is.`);
+  else {
+    const schema = existsSync(join(root, 'node_modules/pixelforge/schemas/config.schema.json')) ? { $schema: './node_modules/pixelforge/schemas/config.schema.json' } : {};
+    writeFileSync(file, `${JSON.stringify({ ...schema, port: 4777 }, null, 2)}\n`);
+    console.log(`${near(file)} was written. Every setting it can hold is described in its schema.`);
+  }
+  const config = loadConfig(process.env, root, { adopt: true });
+  console.log(`${near(config.dataDir)} holds what PixelForge stores. Git leaves it out.\n`);
+  if (config.autoConnect) await connect(false);
+  console.log('');
+  return doctor();
 }
 
 async function run(args: string[]): Promise<number> {
@@ -49,7 +122,7 @@ async function run(args: string[]): Promise<number> {
   // Naming a folder on the command line is the permission to use it.
   process.env['PIXELFORGE_PROJECT_ROOTS'] = project;
   const [{ createPlatform, loadConfig }, { describeRun }] = await Promise.all([import('@pixelforge/platform'), import('@pixelforge/agent-workflows')]);
-  const p = createPlatform(loadConfig());
+  const p = createPlatform(loadConfig(process.env, project));
   try {
     const r = await p.tools.get('implementation_run_workflow')!.run({ design, project, waitSeconds: 0, ...(v.url ? { mode: 'existing', url: v.url } : {}), ...(v.name ? { name: v.name } : {}), ...(v.directory ? { directory: v.directory } : {}), ...(v['max-iterations'] ? { maxIterations: Number(v['max-iterations']) } : {}) });
     const first = JSON.parse(r.content[0]?.type === 'text' ? r.content[0].text : '{}') as { runId: string; error?: { code: string; message: string; hint?: string } };
@@ -66,9 +139,9 @@ async function run(args: string[]): Promise<number> {
     if (v.json) console.log(JSON.stringify(d, null, 2));
     else {
       console.log(`\n${d.verdict === 'pass' ? 'Matches the design' : d.verdict === 'fail' ? 'Does not match the design yet' : 'Not verified'}${d.visibleDifferencePercent === null ? '' : `: ${Number(d.visibleDifferencePercent).toFixed(2)}% of pixels visibly differ`}`);
-      for (const u of d.unfixed) console.log(`  ${u.severity.padEnd(7)}${u.suggestion} (${u.reason})`);
+      for (const u of d.unfixed) console.log(`  ${u.severity.padEnd(7)}${u.name ? `${u.name}: ` : ''}${u.suggestion} (${u.reason})`);
       for (const a of d.approvals.filter((x) => x.status === 'pending')) console.log(`  decide ${a.title}`);
-      if (d.approvals.some((a) => a.status === 'pending')) console.log('Decide in the dashboard: pixelforge dashboard');
+      if (d.approvals.some((a) => a.status === 'pending')) console.log(`Decide in the dashboard: ${me} dashboard`);
       if (d.error) console.log(d.error);
     }
     return d.status === 'failed' ? 2 : d.verdict === 'pass' ? 0 : 1;
@@ -95,13 +168,13 @@ async function test(args: string[]): Promise<number> {
   if (v.json) console.log(JSON.stringify(r, null, 2));
   else {
     console.log(`\n${r.results.filter((x) => x.status === 'pass').length} of ${r.results.length} are the same as their baseline\nPictures: ${r.report}`);
-    if (r.results.some((x) => x.status === 'fail' || x.status === 'new')) console.log('If the pictures are right: pixelforge test --approve');
+    if (r.results.some((x) => x.status === 'fail' || x.status === 'new')) console.log(`If the pictures are right: ${me} test --approve`);
   }
   return r.passed ? 0 : 1;
 }
 
 async function doctor(): Promise<number> {
-  const [{ loadConfig }, { CoreClient, findCoreBinary }, { chromium }, { DASHBOARD }] = await Promise.all([import('@pixelforge/platform'), import('@pixelforge/core-client'), import('playwright'), import('@pixelforge/api')]);
+  const [{ connectClaude, loadConfig }, { CoreClient, findCoreBinary }, { chromium }, { DASHBOARD }] = await Promise.all([import('@pixelforge/platform'), import('@pixelforge/core-client'), import('playwright'), import('@pixelforge/api')]);
   let bad = 0;
   const check = async (name: string, f: () => unknown, needed = true) => {
     try { console.log(`ok       ${name}: ${String(await f())}`); } catch (e) {
@@ -115,17 +188,27 @@ async function doctor(): Promise<number> {
   await check('Browser', async () => { const b = await chromium.launch().catch(() => lacks('Chromium is not installed', 'Run `npx playwright install --only-shell chromium`.')); const v = b.version(); await b.close(); return `Chromium ${v}`; });
   const config = loadConfig();
   await check('Data folder', () => config.dataDir);
+  if (config.file) console.log(`ok       Settings file: ${config.file}`);
+  await check('Claude Code', () => {
+    if (!config.app) lacks('not looked for outside of an app');
+    const c = connectClaude(config.app!, { write: false });
+    return c.state === 'present' ? `knows PixelForge from ${near(c.file)}` : lacks(c.state === 'unreadable' ? `${near(c.file)} is not valid` : 'does not know PixelForge here', c.state === 'not-installed' ? `\`npm install -D pixelforge\` and then \`${me} connect\`, or \`${me} connect --print\` for another way.` : c.state === 'unreadable' ? 'Correct it.' : `Run \`${me} connect\`.`);
+  }, false);
   await check('Dashboard', () => (existsSync(`${DASHBOARD}index.html`) ? 'built' : lacks('not built', 'Run `pnpm build:dashboard`.')), false);
-  await check('Figma token', () => (config.figmaToken ? 'set, not checked with Figma' : lacks('not set', 'Without it only the Figma plugin or desktop app can supply designs.')), false);
+  await check('Figma token', () => (config.figmaToken ? `set${{ environment: ' by FIGMA_TOKEN', app: ' for this app', person: ' for all your apps' }[config.keyFrom('figmaToken')!]}, not checked with Figma` : lacks('not set', 'Without it only the Figma plugin or desktop app can supply designs.')), false);
   await check('Figma desktop app', async () => { if (!config.desktopUrl) lacks('switched off'); await fetch(config.desktopUrl!, { signal: AbortSignal.timeout(1500) }).catch(() => lacks('its MCP server does not answer', 'Turn it on in Figma if you want to use it.')); return 'answers'; }, false);
   await check('Language model', () => (!config.settings.llm.enabled ? lacks('switched off', 'PixelForge works without one.') : config.anthropicApiKey ? config.settings.llm.model : lacks('on, but no API key is set')), false);
   console.log(`         Project folders: ${config.projectRoots.join(', ')}\n         Permissions: ${[...config.permissions].join(', ') || 'none; it reads and compares only'}`);
+  if (config.asks.length) console.log(`         Waiting for you to allow in the dashboard: ${config.asks.map((a) => a.label).join(', ')}`);
+  console.log(`\n${sayNext(config, bad)}`);
   return bad ? 1 : 0;
 }
 
 const [command, ...rest] = process.argv.slice(2);
 try {
-  if (command === 'mcp') await import('@pixelforge/mcp-server');
+  if (command === 'init') process.exitCode = await init();
+  else if (command === 'connect') process.exitCode = await connect(!!parseArgs({ args: rest, options: { print: { type: 'boolean' } } }).values.print);
+  else if (command === 'mcp') await import('@pixelforge/mcp-server');
   else if (command === 'dashboard') await dashboard(parseArgs({ args: rest, options: { port: { type: 'string' } } }).values.port);
   else if (command === 'run') process.exitCode = await run(rest);
   else if (command === 'test') process.exitCode = await test(rest);

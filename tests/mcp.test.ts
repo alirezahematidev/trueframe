@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -6,6 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { page } from '../fixtures/product-card/page.ts';
 import { BrowserRunner } from '../packages/browser-runner/src/index.ts';
+import { FOCUSED } from '../packages/platform/src/index.ts';
 import { mockApp, mockFigma, tempDir } from './support/servers.ts';
 
 const URL_ = 'https://www.figma.com/design/abcDEF1234567890/Shop?node-id=10-1';
@@ -52,8 +53,8 @@ const s = h.createServer((q, r) => { try { if (q.url.startsWith('/fonts/')) r.en
   await browser.close();
   const env = { FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_PROJECT_ROOTS: p };
   [full, limited] = await Promise.all([
-    connect({ ...env, PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PERMISSIONS: 'write,run,approve-baselines' }),
-    connect({ PIXELFORGE_DATA: join(dir.path, 'data2'), PIXELFORGE_PROJECT_ROOTS: p }),
+    connect({ ...env, PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PERMISSIONS: 'write,run,approve-baselines', PIXELFORGE_TOOLS: 'all' }),
+    connect({ PIXELFORGE_DATA: join(dir.path, 'data2'), PIXELFORGE_PROJECT_ROOTS: p, PIXELFORGE_TOOLS: 'all' }),
   ]);
 });
 afterAll(async () => {
@@ -69,6 +70,58 @@ test('every tool has a description and a closed input schema', async () => {
     expect(t.description?.length, t.name).toBeGreaterThan(20);
     expect(t.inputSchema.type).toBe('object');
   }
+});
+
+test('an agent is offered the few tools that a link needs, and works in the app it was started in', async () => {
+  const c = new Client({ name: 'test', version: '1' });
+  const cwd = join(dir.path, 'shop');
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [main], cwd, env: { PATH: process.env['PATH'] ?? '', HOME: join(dir.path, 'nobody'), FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_HOME: join(dir.path, 'home3') } }));
+  try {
+    const { tools } = await c.listTools();
+    const names = tools.map((t) => t.name);
+    // A name that no longer exists would only be missing.
+    expect(names.toSorted()).toEqual([...FOCUSED].toSorted());
+    expect(names.length).toBeLessThan(16);
+    expect(JSON.stringify(tools).length).toBeLessThan(20_000);
+    // What it reads first names no tool that it does not have.
+    const { prompts } = await c.listPrompts();
+    expect(prompts).toMatchObject([{ name: 'design', arguments: [{ name: 'link', required: true }, { name: 'wish', required: false }] }]);
+    const said = `${c.getInstructions()}${JSON.stringify(await c.getPrompt({ name: 'design', arguments: { link: URL_, wish: 'make it blue' } }))}${JSON.stringify(tools)}`;
+    expect(said).toContain('make it blue');
+    for (const [name] of said.matchAll(/\b(?:figma|design|project|implementation|visual|session)_[a-z]+(?:_[a-z]+)+\b/g)) expect(names, name).toContain(name);
+    // Nobody named the project, and nothing was set up in it.
+    const place = await call(c, 'project_locate_design', { design: URL_, words: ['add to cart button'] });
+    expect(place.body.places[0].file).toBe('src/components/Button.jsx');
+    expect(existsSync(join(cwd, '.pixelforge'))).toBe(false);
+    expect((await call(c, 'project_locate_design', { design: URL_, project: dir.path })).body.error.code).toBe('project_not_allowed');
+  } finally { await c.close(); }
+  expect(full.getInstructions()).toContain('implementation_run_workflow');
+});
+
+test('a component is linked by hand, used by the plan, and unlinked', async () => {
+  const project = join(dir.path, 'shop');
+  const args = { project, design: URL_ };
+  const components = async () => (await ok('project_match_components', args)).items;
+  const [button] = await components();
+  expect(button).toMatchObject({ name: 'Button', count: 1, decision: 'automatic', link: null, problem: null, examples: [{ nodeId: '10:5', texts: ['Add to cart'] }] });
+  const link = { project, figmaKey: button.figmaKey, figmaName: 'Button', component: 'Button', file: 'src/components/Button.jsx' };
+  const refused = async (o: object) => JSON.stringify(await full.callTool({ name: 'project_set_component_mapping', arguments: { ...link, ...o } }));
+  expect(await refused({ component: 'Nope' })).toContain('component_not_found');
+  expect(await refused({ props: [{ figma: 'Size', prop: 'nope' }] })).toContain('prop_not_found');
+  expect(await refused({ props: [{ figma: 'Size', prop: 'size' }, { figma: 'Variant', prop: 'size' }] })).toContain('linked_twice');
+  expect((await ok('project_list_component_mappings', { project })).items).toEqual([]);
+
+  await ok('project_set_component_mapping', { ...link, props: [{ figma: 'Size', prop: 'size', values: { Large: 'lg' } }] });
+  expect((await components())[0]).toMatchObject({ decision: 'linked', candidates: [{ source: 'manual', usage: expect.stringContaining('size="lg"') }] });
+  expect((await ok('implementation_create_plan', args)).components[0]).toMatchObject({ decision: 'reuse', candidates: [{ source: 'manual' }] });
+  expect((await ok('project_match_component', { ...args, nodeId: '10:5' }))).toMatchObject({ figmaKey: button.figmaKey, candidates: [{ source: 'manual', usage: expect.stringContaining('>Add to cart<') }] });
+  expect((await ok('project_list_component_mappings', { project })).items).toMatchObject([{ figmaKey: button.figmaKey, figmaName: 'Button', component: 'Button', broken: false }]);
+
+  await ok('project_set_component_mapping', { project, figmaKey: button.figmaKey, component: null });
+  expect((await components())[0]).toMatchObject({ decision: 'markup' });
+  expect((await ok('implementation_create_plan', args)).components[0]).toMatchObject({ decision: 'create' });
+  expect(await ok('project_remove_component_mapping', { project, figmaKey: button.figmaKey })).toEqual({ removed: true });
+  expect((await components())[0]).toMatchObject({ decision: 'automatic' });
 });
 
 test('from a link to a verified page, through the protocol only', async () => {
@@ -147,7 +200,7 @@ test('a designId still works in a new process', async () => {
 });
 
 test('errors are clear and carry a next step', async () => {
-  expect(await call(full, 'figma_get_node_details', { design: URL_, nodeId: '77:7' })).toMatchObject({ ok: false, body: { error: { message: 'node 77:7 is not in this graph' } } });
+  expect(await call(full, 'figma_get_node_details', { design: URL_, nodeId: '77:7' })).toMatchObject({ ok: false, body: { error: { code: 'node_not_found', message: 'There is no node 77:7 in this file' } } });
   expect(await call(full, 'project_inspect', { project: '/etc' })).toMatchObject({ ok: false, body: { error: { code: 'project_not_allowed' } } });
   expect(await call(full, 'visual_capture_implementation', { url: 'https://example.com', width: 10, height: 10 })).toMatchObject({ ok: false, body: { error: { code: 'blocked_url' } } });
   expect(await call(limited, 'design_analyze_frame', { design: URL_ })).toMatchObject({ ok: false, body: { error: { code: 'figma_token_missing', hint: expect.stringContaining('FIGMA_TOKEN') } } });

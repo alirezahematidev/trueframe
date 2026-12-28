@@ -19,13 +19,15 @@ pub struct Maps {
     pub edge_act: Vec<bool>,
     /// Pixels above the Delta E threshold.
     pub mismatch: Vec<bool>,
+    /// Pixels that no number may count.
+    pub ignored: Option<Vec<bool>>,
 }
 
 /// Delta E given to pixels that exist in only one image: the black-white distance.
 const MISSING_DELTA_E: f32 = 100.0;
 
 impl Maps {
-    pub fn new(a: &RgbImage, b: &RgbImage, threshold: f32) -> Maps {
+    pub fn new(a: &RgbImage, b: &RgbImage, threshold: f32, ignored: Option<Vec<bool>>) -> Maps {
         let (w, h) = (a.width().max(b.width()) as usize, a.height().max(b.height()) as usize);
         let at = |img: &RgbImage, x: usize, y: usize| -> Option<[u8; 3]> {
             (x < img.width() as usize && y < img.height() as usize).then(|| img.get_pixel(x as u32, y as u32).0)
@@ -68,11 +70,24 @@ impl Maps {
             },
             || rayon::join(|| edge_map(&la, w, h), || edge_map(&lb, w, h)),
         );
+        if let Some(m) = &ignored {
+            // Also where only one of the images has a pixel.
+            for i in (0..w * h).filter(|i| m[*i]) { (channel[i], total[i], delta_e[i]) = (0, 0, 0.0); }
+        }
         let mismatch = delta_e.iter().map(|d| *d > threshold).collect();
-        Maps { width: w, height: h, channel, total, delta_e, ssim, edge_ref, edge_act, mismatch }
+        Maps { width: w, height: h, channel, total, delta_e, ssim, edge_ref, edge_act, mismatch, ignored }
     }
+    pub fn counts(&self, i: usize) -> bool {
+        self.ignored.as_ref().is_none_or(|m| !m[i])
+    }
+    pub fn counted(&self) -> usize {
+        self.ignored.as_ref().map_or(self.delta_e.len(), |m| m.iter().filter(|v| !**v).count())
+    }
+    /// 1 when everything is left out: nothing was found to differ.
     pub fn mean_ssim(&self) -> f64 {
-        self.ssim.iter().map(|v| *v as f64).sum::<f64>() / self.ssim.len() as f64
+        let n = self.counted();
+        if n == 0 { return 1.0; }
+        self.ssim.iter().enumerate().filter(|(i, _)| self.counts(*i)).map(|(_, v)| *v as f64).sum::<f64>() / n as f64
     }
 }
 
@@ -187,7 +202,7 @@ pub struct Exact {
 }
 
 pub fn exact(a: &RgbImage, b: &RgbImage, m: &Maps) -> Exact {
-    let n = m.channel.len();
+    let n = m.counted();
     let different = m.channel.iter().filter(|v| **v > 0).count();
     let (w, h) = (a.width().min(b.width()), a.height().min(b.height()));
     let mut sums = [0u64; 3];
@@ -197,15 +212,15 @@ pub fn exact(a: &RgbImage, b: &RgbImage, m: &Maps) -> Exact {
             for c in 0..3 { sums[c] += p[c].abs_diff(q[c]) as u64; }
         }
     }
-    let shared = (w as f64 * h as f64).max(1.0);
+    let shared = (0..h as usize).map(|y| (0..w as usize).filter(|x| m.counts(y * m.width + x)).count()).sum::<usize>().max(1) as f64;
     let covered = |i: &RgbImage| i.width() as usize * i.height() as usize;
-    let pct = |c: usize| 100.0 * c as f64 / n as f64;
+    let pct = |c: usize| 100.0 * c as f64 / n.max(1) as f64;
     Exact {
         total_pixels: n,
         different_pixels: different,
         different_percent: pct(different),
         unmatched_pixels: covered(a) + covered(b) - 2 * (w as usize * h as usize),
-        mean_absolute_error: m.total.iter().map(|v| *v as f64).sum::<f64>() / (3 * n) as f64,
+        mean_absolute_error: m.total.iter().map(|v| *v as f64).sum::<f64>() / (3 * n.max(1)) as f64,
         max_channel_difference: m.channel.iter().copied().max().unwrap_or(0),
         mean_absolute_error_by_channel: sums.map(|s| s as f64 / shared),
         percent_over_level: [2, 8, 16, 32, 64, 128].map(|l| (l, pct(m.channel.iter().filter(|v| **v > l).count()))).to_vec(),
@@ -223,8 +238,9 @@ pub struct ColorDiff {
 }
 
 pub fn color(m: &Maps, threshold: f32) -> ColorDiff {
-    let n = m.delta_e.len();
-    let mut s = m.delta_e.clone();
+    let mut s: Vec<f32> = m.delta_e.iter().enumerate().filter(|(i, _)| m.counts(*i)).map(|(_, v)| *v).collect();
+    if s.is_empty() { s.push(0.0); }
+    let n = s.len();
     let k = (n * 95 / 100).min(n - 1);
     let p95 = *s.select_nth_unstable_by(k, f32::total_cmp).1;
     ColorDiff {
@@ -262,7 +278,7 @@ pub(crate) fn edges_in(m: &Maps, area: (usize, usize, usize, usize)) -> Edges {
         let (mut n, mut hit) = (0usize, 0usize);
         for y in area.1..area.3 {
             for x in area.0..area.2 {
-                if of[y * m.width + x] {
+                if of[y * m.width + x] && m.counts(y * m.width + x) {
                     n += 1;
                     hit += near(within, x, y) as usize;
                 }

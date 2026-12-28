@@ -15,6 +15,8 @@ export const Snapshot = z.object({
   /** Figma only tells this to private plugins. */
   fileKey: z.string().regex(/^[0-9A-Za-z]{10,40}$/).nullable(),
   node: z.object({ document: NodeShape, components: z.record(z.string(), z.unknown()).default({}), componentSets: z.record(z.string(), z.unknown()).default({}), styles: z.record(z.string(), z.unknown()).default({}) }),
+  /** Variants that its prototype changes to, and those they change from. They are outside the node. */
+  linked: z.record(z.string(), z.object({ document: NodeShape, components: z.record(z.string(), z.unknown()).default({}), componentSets: z.record(z.string(), z.unknown()).default({}), styles: z.record(z.string(), z.unknown()).default({}) })).default({}),
   variables: z.array(z.object({ id: z.string(), name: z.string(), key: z.string(), variableCollectionId: z.string(), resolvedType: z.string(), valuesByMode: z.record(z.string(), Value), remote: z.boolean() })).max(20_000),
   collections: z.array(z.object({ id: z.string(), name: z.string(), defaultModeId: z.string(), modes: z.array(z.object({ modeId: z.string(), name: z.string() })) })).max(1000),
   /** The node drawn by Figma, cropped to its own box. */
@@ -49,6 +51,12 @@ export function findSnapshot(store: Store, want: { fileKey: string; fileName: st
   return null;
 }
 
+/** Everything the plugin sent of a node, with its pictures. A snapshot without a file key counts only if a design was made from it. */
+export function snapshotsOf(store: Store, want: { fileKey: string; nodeId: string }, designIds: string[]): string[] {
+  return store.recentArtifacts(KIND, 100_000).filter((a) => a.meta['nodeId'] === want.nodeId && (a.meta['fileKey'] === want.fileKey || designIds.some((d) => d.includes(`@plugin-${a.id.slice(-12)}/`))))
+    .flatMap((a) => [a.id, ...(typeof a.meta['render'] === 'string' ? [a.meta['render']] : [])]);
+}
+
 /** The same shapes that the REST API answers with, so that one parser reads both. */
 export const asNodesResponse = (s: Snapshot): Json => ({ name: s.fileName, nodes: { [s.node.document.id]: { ...s.node, schemaVersion: 0 } } });
 export const asVariablesResponse = (s: Snapshot): Json => ({
@@ -58,7 +66,9 @@ export const asVariablesResponse = (s: Snapshot): Json => ({
 export interface Conflict { nodeId: string; property: string; rest: unknown; plugin: unknown }
 export interface Merged { response: Json; filled: { nodeId: string; property: string }[]; conflicts: Conflict[]; onlyInPlugin: string[] }
 /** Differ between the two by nature, and say nothing about the design. */
-const IGNORED = new Set(['children', 'id', 'absoluteRenderBounds', 'pluginData', 'sharedPluginData', 'interactions', 'exportSettings', 'scrollBehavior', 'devStatus']);
+const IGNORED = new Set(['children', 'id', 'absoluteRenderBounds', 'pluginData', 'sharedPluginData', 'exportSettings', 'scrollBehavior', 'devStatus']);
+/** Lists that REST gives as empty, or in fewer words. They are taken where REST has none, and never contradict it. */
+const ADDED = new Set(['interactions', 'annotations', 'pixelforgeMotion']);
 
 /**
  * Adds what the plugin knows to a REST answer. The REST answer is from a fixed file version, so
@@ -78,6 +88,11 @@ export function mergeSnapshot(rest: Json, s: Snapshot): Merged {
     if (!r) { out.onlyInPlugin.push(String(p['id'])); return; }
     for (const [k, v] of Object.entries(p)) {
       if (IGNORED.has(k) || v === undefined) continue;
+      if (ADDED.has(k)) {
+        const [mine, theirs] = [r[k], v].map((x) => (Array.isArray(x) ? x.length > 0 : !!x));
+        if (theirs && !mine) { r[k] = v; out.filled.push({ nodeId: String(p['id']), property: k }); }
+        continue;
+      }
       if (!(k in r)) { r[k] = v; out.filled.push({ nodeId: String(p['id']), property: k }); } else if (!same(r[k], v)) out.conflicts.push({ nodeId: String(p['id']), property: k, rest: r[k], plugin: v });
     }
     for (const c of (p['children'] as Json[] | undefined) ?? []) visit(c);

@@ -18,7 +18,7 @@ covers counts as different.
 | MS-SSIM | Five scales, Wang et al. weights. `null` below 176px. |
 | Edge similarity | F1 of Sobel edges, matched within 1px. |
 
-The development badge of Next.js is hidden, and the report says so. Its error dialog is not.
+The development badge of Next.js is hidden, and so is its error dialog, because any failed request of the app opens one. The report quotes the error, so it is not lost.
 
 `alignment` looks for one global shift and for device-pixel-ratio mistakes. It is a
 diagnosis. No metric is corrected by it.
@@ -34,6 +34,102 @@ compared with the browser's computed values. Position tolerance is 1px, or 2px f
   changes no pixel is ranked `low`.
 - Differences that no checked property explains are reported as `unexplained`.
 - Fonts are checked as drawn, not only as requested, in Chromium.
+
+Colours written as `oklch()`, `lab()`, `color()` and the like are compared as the sRGB colour
+the browser draws.
+
+## What only shows the device
+
+Designs of phone screens are often drawn to look real: a phone stands around the screen, and
+the screen has a status bar with a clock and a battery. None of that belongs to the page. The
+phone draws it, or nobody does. PixelForge recognises these parts, does not build them, and
+does not judge a page by them:
+
+| Part | Recognised by its name, or by |
+| --- | --- |
+| Status bar | A clock beside signs for the network and the battery, or beside other small icons, at the top |
+| Home indicator | A short thin line in the middle of the lower edge |
+| Navigation buttons | Android's three signs at the bottom |
+| Camera cut-out | An empty black pill in the middle of the upper edge |
+| Keyboard | Keys with letters together with space, return and the like |
+| Browser's bar | The three buttons of a window beside an address |
+| Phone around the screen | A screen with a status bar of its own inside a larger frame. Only the screen is built then |
+
+Figma does not say what a layer is for, so this is inferred. Every part therefore comes with
+what it was recognised by and a confidence. You see both in the dashboard on the page of the
+design, in the plan of a workflow, and from the tool `design_get_device_parts`. A name alone is
+not enough where the contents say otherwise: an "Order status bar" with other words in it stays
+in the page.
+
+The page keeps clear of the bars with `env(safe-area-inset-top)` and
+`env(safe-area-inset-bottom)`. On a phone they have the height of its own bars, everywhere else
+they are 0, so there is no gap. For a comparison the page is told the heights of the design.
+The report names the areas that were not judged and says how much room was kept.
+
+Two limits:
+
+- A page that was not made by PixelForge and does not use these values starts at the top, and
+  is then compared as it is: too high by the height of the bar.
+- If a frame holds several devices, there is no single screen to build. All of it is built, and
+  the plan says which screens you can open instead.
+
+If your app draws such parts itself, set `deviceParts` to `build`
+(see [configuration](configuration.md)).
+
+## A component with real data
+
+`visual_compare_frame` needs a page that shows what the design shows. A running app does not: a
+product card shows another product. `visual_check_component` is made for that. It takes one state
+of a component in the design, finds the component on the page by its name in the code or by a
+selector, and compares what does not depend on the data:
+
+| Compared | Not compared |
+| --- | --- |
+| Font, size, weight, colour, letter spacing, struck through; line height where text wraps | The words, unless `texts` is `exact` |
+| Background, border, corners, and whether there is a shadow | Gradients beyond there being one, blur |
+| Size of icons and badges, proportions of pictures | What pictures and icons show |
+| Space between neighbours, and to the edges | Width and height of the whole, which are only told |
+| What only one of both has, and how often things repeat | Other states, and what happens on hover or press |
+
+- **Which one on the page.** Of several, it takes the one that shows most of what the state
+  shows, and says which. `nth` or a selector chooses another.
+- **Which part is which.** Parts are paired by the same words, else by place and look. A pair that
+  was found by its place can be wrong, so every difference has a confidence, all pairs are listed,
+  and `parts` corrects one.
+- **The answer** is `differs`, `look` or `matches`. `look` means that there is no certain difference,
+  but something to see for yourself, such as a part that only one side has. How many checks passed
+  is given beside it. `matches` speaks for what was compared, not for what was not.
+
+Naming a component needs the development server of a React, Vue or Svelte app. A selector works
+everywhere.
+
+### Phones
+
+Many apps send a phone another page than a small window. So a design that is as large as a
+phone's screen is compared with the page opened as a phone: with its user agent, touch, and the
+page's own viewport settings. The result says so, and `device: "desktop"` turns it off. Firefox can
+only be told the user agent and touch.
+
+## Web components
+
+A custom element decides itself which of its layers carries a colour or a padding, so the
+styles of its boxes are not compared one by one. Its place, its size and its text are, and
+the pixels of what it draws count like all others. The report names these elements.
+
+## Pictures
+
+A design often holds placeholders where the page shows real pictures. By default (`images:
+"placeholder"`) such a difference is not a mistake:
+
+- A picture that looks like the design's is compared like everything else.
+- One that shows something else is left out of the image metrics, and the report names it.
+  Its place, size, corners and proportions still count, and so does everything painted over it.
+- A picture that is missing, did not load or is stretched is a mistake.
+
+The report also gives the metrics with nothing left out, and how much of the frame was not
+judged. MS-SSIM cannot leave parts out, so it is `null` then. Set `images` to `exact`, for all
+comparisons or for one, if the page must show the design's own pictures. That is the default
+for a component PixelForge has just written, since it uses the pictures from Figma.
 
 ## Verdict
 

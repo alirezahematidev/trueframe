@@ -337,11 +337,17 @@ export function Disclosure({
   );
 }
 
+export type Lock = 'environment' | 'file' | undefined;
+export const FIXED_BY = {
+  environment: 'Set by an environment variable, so it cannot be changed here.',
+  file: 'Set in pixelforge.config.json, so it is changed there.',
+};
 export interface FieldProps {
   label: string;
   hint?: ReactNode;
   error?: string | undefined;
-  locked?: boolean;
+  /** What fixes the value, if it cannot be changed here. */
+  locked?: Lock;
   hideLabel?: boolean;
 }
 const Hint = ({ id, hint, error, locked }: { id: string } & Omit<FieldProps, 'label'>) =>
@@ -353,7 +359,7 @@ const Hint = ({ id, hint, error, locked }: { id: string } & Omit<FieldProps, 'la
   ) : locked ? (
     <p id={`${id}h`} className="field-hint">
       <Icon name="lock" size={14} />
-      Set by an environment variable, so it cannot be changed here.
+      {FIXED_BY[locked]}
     </p>
   ) : hint ? (
     <p id={`${id}h`} className="field-hint">
@@ -404,7 +410,7 @@ export function TextField({
           aria-describedby={about(id, f)}
           value={value}
           placeholder={placeholder}
-          disabled={f.locked}
+          disabled={!!f.locked}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && onEnter) {
@@ -500,7 +506,7 @@ export function NumberField({
           autoComplete="off"
           value={value}
           placeholder={placeholder}
-          disabled={f.locked}
+          disabled={!!f.locked}
           aria-valuenow={value.trim() && Number.isFinite(Number(value)) ? Number(value) : undefined}
           aria-valuemin={min}
           aria-valuemax={max}
@@ -521,12 +527,18 @@ export function NumberField({
             type="button"
             tabIndex={-1}
             aria-label={`Less: ${f.label}`}
-            disabled={f.locked}
+            disabled={!!f.locked}
             onClick={() => by(-1)}
           >
             <Icon name="minus" size={14} />
           </button>
-          <button type="button" tabIndex={-1} aria-label={`More: ${f.label}`} disabled={f.locked} onClick={() => by(1)}>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`More: ${f.label}`}
+            disabled={!!f.locked}
+            onClick={() => by(1)}
+          >
             <Icon name="plus" size={14} />
           </button>
         </span>
@@ -671,7 +683,7 @@ export function Select<T extends string>({
         aria-controls={open ? `${id}o` : undefined}
         aria-activedescendant={open ? `${id}o-${active}` : undefined}
         aria-describedby={about(id, f)}
-        disabled={f.locked}
+        disabled={!!f.locked}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={key}
       >
@@ -783,7 +795,7 @@ export function Combobox({
           autoCorrect="off"
           spellCheck={false}
           placeholder={placeholder}
-          disabled={f.locked}
+          disabled={!!f.locked}
           value={named && chosen ? chosen.label : value}
           onChange={(e) => {
             onChange(e.target.value);
@@ -823,7 +835,7 @@ export function Combobox({
             value={value}
             onPick={pick}
             onActive={setActive}
-            label={`Recent: ${f.label}`}
+            label={`Suggestions: ${f.label}`}
           />
         </Popover>
       )}
@@ -940,6 +952,7 @@ export function Opener({
   onOpen,
   button,
   browse,
+  busy = false,
   ...field
 }: {
   start: string;
@@ -948,6 +961,7 @@ export function Opener({
   button: string;
   /** Lets someone point at what to open. */
   browse?: (now: string) => Promise<string | null>;
+  busy?: boolean;
   label: string;
   icon: IconName;
   placeholder: string;
@@ -959,7 +973,7 @@ export function Opener({
   const open = (x = v) => {
     const e = check(x);
     setError(e);
-    if (!e) onOpen(x.trim());
+    if (!e && !busy) onOpen(x.trim());
   };
   return (
     <form
@@ -998,7 +1012,7 @@ export function Opener({
           )
         }
       />
-      <Button kind={start ? undefined : 'primary'} type="submit">
+      <Button kind={start ? undefined : 'primary'} type="submit" busy={busy}>
         {button}
       </Button>
     </form>

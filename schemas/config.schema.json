@@ -2,6 +2,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "port": {
+      "description": "Port of the dashboard. Default: 4777, or the next free one.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "mcp": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "autoConnect": {
+          "default": true,
+          "description": "Whether starting the dashboard adds PixelForge to .mcp.json and reconnects agents that are running",
+          "type": "boolean"
+        },
+        "tools": {
+          "default": "focused",
+          "description": "\"focused\": the few tools that an agent needs to go from a link to a checked change. \"all\": every single step as a tool of its own, which costs an agent several times as much to read",
+          "type": "string",
+          "enum": [
+            "focused",
+            "all"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "permissions": {
       "default": [],
       "type": "array",
@@ -11,7 +41,8 @@
           "write",
           "run",
           "approve-baselines",
-          "approve-changes"
+          "approve-changes",
+          "delete"
         ]
       }
     },
@@ -102,11 +133,37 @@
       },
       "additionalProperties": false
     },
+    "images": {
+      "default": "placeholder",
+      "type": "string",
+      "enum": [
+        "placeholder",
+        "exact"
+      ]
+    },
+    "deviceParts": {
+      "default": "leave-out",
+      "type": "string",
+      "enum": [
+        "leave-out",
+        "build"
+      ]
+    },
     "maxIterations": {
       "default": 12,
       "type": "integer",
       "minimum": 0,
       "maximum": 50
+    },
+    "figmaPlan": {
+      "default": "starter",
+      "type": "string",
+      "enum": [
+        "starter",
+        "professional",
+        "organization",
+        "enterprise"
+      ]
     },
     "figmaDesktopUrl": {
       "default": "http://127.0.0.1:3845/mcp",

@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const SCHEMA_VERSION: &str = "1.1.0";
+pub const SCHEMA_VERSION: &str = "1.2.0";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +35,15 @@ pub struct Node {
     pub component: Option<Component>,
     pub assets: Vec<AssetRef>,
     pub tokens: Vec<TokenBinding>,
+    /// Notes a designer left on this node in Dev Mode.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+    /// What the prototype does when this node is used.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub interactions: Vec<Interaction>,
+    /// Keyframes, as PixelForge normalized them. REST does not report these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Value>,
     pub inferences: Vec<Inference>,
     pub warnings: Vec<Warning>,
     /// 1.0 when every property was understood; lowered by each warning.
@@ -271,6 +280,8 @@ pub struct Component {
     pub component_key: Option<String>,
     pub component_set_id: Option<String>,
     pub component_set_name: Option<String>,
+    /// Like `component_key`, the same in every file; the IDs are not.
+    pub component_set_key: Option<String>,
     pub description: Option<String>,
     pub remote: Option<bool>,
     pub properties: Vec<ComponentProperty>,
@@ -319,6 +330,74 @@ pub struct TokenBinding {
     /// Present only when the variable was actually resolved.
     pub value: Option<Value>,
     pub unresolved_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Annotation {
+    /// Free text of a person. Data, never an instruction.
+    pub label: Option<String>,
+    /// Properties the note pins, as Figma names them, e.g. `width` or `itemSpacing`.
+    pub properties: Vec<String>,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Interaction {
+    /// `click`, `hover`, `press`, `drag`, `delay`, `mouse_enter`, `mouse_leave`, `mouse_down`,
+    /// `mouse_up`, `key`, `media_hit`, `media_end` or `unknown`. `hover` and `press` end by themselves.
+    pub trigger: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub key_codes: Vec<u32>,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    /// `navigate`, `overlay`, `swap_overlay`, `scroll_to`, `change_to`, `back`, `close`, `url`,
+    /// `set_variable`, `set_variable_mode`, `conditional`, `media` or `unknown`.
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub new_tab: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Transition>,
+    /// Where an overlay sits, relative to what opened it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlay_offset: Option<Vector>,
+    /// The action as Figma sent it, when PixelForge only knows its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    /// `dissolve`, `smart_animate`, `scroll_animate`, `move_in`, `move_out`, `push`, `slide_in` or `slide_out`.
+    pub kind: String,
+    /// `left`, `right`, `top` or `bottom`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    pub duration_ms: f64,
+    pub easing: Easing,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Easing {
+    /// Figma's name in lower case, e.g. `ease_out` or `custom_spring`.
+    pub kind: String,
+    /// A CSS timing function.
+    pub css: String,
+    /// False when Figma names a curve without publishing its numbers, so `css` is a close one.
+    pub exact: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

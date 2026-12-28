@@ -1,6 +1,7 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { FigmaClient, normalizeNodeId, parseFigmaUrl } from '../integrations/figma-rest/src/index.ts';
-import { mockFigma } from './support/servers.ts';
+import { FigmaClient, FigmaLimiter, normalizeNodeId, parseFigmaUrl, PLAN_LIMITS } from '../integrations/figma-rest/src/index.ts';
+import { mockFigma, tempDir } from './support/servers.ts';
 
 const KEY = 'abcDEF1234567890';
 
@@ -75,5 +76,63 @@ describe('FigmaClient', () => {
     expect(figma.requests[0]?.token).toBeUndefined();
     await expect(client().download('https://evil.test/x.png')).rejects.toMatchObject({ code: 'blocked_host' });
     await expect(client().download('http://s3.amazonaws.com/x.png')).rejects.toMatchObject({ code: 'blocked_host' });
+  });
+});
+
+describe('rate limits', () => {
+  let figma: Awaited<ReturnType<typeof mockFigma>>;
+  let dir: ReturnType<typeof tempDir>;
+  beforeAll(async () => { figma = await mockFigma(); dir = tempDir(); });
+  afterAll(async () => { await figma.close(); dir.remove(); });
+  beforeEach(() => { figma.requests.length = 0; });
+  const shared = (name: string) => new FigmaLimiter({ path: `${dir.path}/${name}.db` });
+  // No test waits for a free place; it is told when there is one.
+  const client = (limiter: FigmaLimiter, o = {}) => new FigmaClient({ token: 'secret', baseUrl: figma.url, extraAssetHosts: [figma.host], limiter, maxRetryWaitMs: 0, ...o });
+  const refused = { code: 'figma_rate_limited' };
+
+  test('no more requests leave than a plan allows, however many are asked for and by however many programs', async () => {
+    // Two limiters on one file stand for two processes.
+    const [a, b] = [client(shared('budget')), client(shared('budget'))];
+    const all = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).getNodes(KEY, [`10:${i}`])));
+    expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(PLAN_LIMITS.starter[1]);
+    expect(figma.requests).toHaveLength(PLAN_LIMITS.starter[1]);
+    const no = all.find((r) => r.status === 'rejected');
+    expect(no?.reason).toMatchObject({ ...refused, message: expect.stringMatching(/at most 10 such requests a minute.*room again at \d\d:\d\d:\d\d/) });
+    // Another kind of request and another account have their own.
+    await a.getFileHead(KEY);
+    await expect(client(shared('budget'), { token: 'other' }).getNodes(KEY, ['10:1'])).rejects.toMatchObject({ code: 'figma_unauthorized' });
+    expect(a.usage().tiers).toEqual([{ tier: 1, limit: 10, used: 10 }, { tier: 2, limit: 25, used: 0 }, { tier: 3, limit: 50, used: 1 }]);
+  });
+  test('requests that must wait are spread over the next minutes', () => {
+    const l = new FigmaLimiter({ limits: { 1: 2, 2: 2, 3: 2 } });
+    const waits = Array.from({ length: 6 }, () => l.take('x', 1, 'f', 600_000).waitMs);
+    expect(waits.map((w) => Math.round(w / 61_000))).toEqual([0, 0, 1, 1, 2, 2]);
+    // One that would not wait that long leaves no trace.
+    expect(l.take('x', 1, 'f', 60_000)).toMatchObject({ taken: false, why: 'budget' });
+    expect(Math.round(l.take('x', 1, 'f', 600_000).waitMs / 61_000)).toBe(3);
+  });
+  test('repeated attempts count too', async () => {
+    const l = new FigmaLimiter({ limits: { 1: 2, 2: 2, 3: 2 } });
+    for (let i = 0; i < 5; i++) figma.intercept.push((_, res) => figma.json(res, 502, {}));
+    await expect(client(l).getNodes(KEY, ['10:1'])).rejects.toMatchObject(refused);
+    expect(figma.requests).toHaveLength(2);
+    figma.intercept.length = 0;
+  });
+  test('once Figma asks to wait, no program calls it before that, also after a restart', async () => {
+    figma.intercept.push((_, res) => figma.json(res, 429, { err: 'Rate limit' }, { 'retry-after': '400000', 'x-figma-rate-limit-type': 'low', 'x-figma-plan-tier': 'org' }));
+    const first = shared('blocked');
+    await expect(client(first).getNodes(KEY, ['10:1'])).rejects.toMatchObject({ ...refused, hint: expect.stringContaining('View or Collab') });
+    first.close();
+    const c = client(shared('blocked'));
+    for (let i = 0; i < 3; i++) await expect(c.getNodes(KEY, ['10:1'])).rejects.toMatchObject({ ...refused, message: expect.stringMatching(/not to be called before \d{4}-\d\d-\d\d/) });
+    expect(figma.requests).toHaveLength(1);
+    expect(c.usage()).toMatchObject({ plan: 'org', seat: 'low', blocked: [{ tier: 1, file: KEY }], tiers: [{ limit: 5 }, { limit: 5 }, { limit: 10 }] });
+    // Days of waiting are about one plan. A file on another plan may still be read.
+    await expect(c.getNodes('zzzzzzzzzzzz', ['1:1'])).rejects.toMatchObject({ code: 'figma_not_found' });
+  });
+  test('the shared file holds no token and is for its owner only', () => {
+    const file = `${dir.path}/budget.db`;
+    for (const f of [file, `${file}-wal`]) if (existsSync(f)) expect(readFileSync(f).toString('latin1')).not.toContain('secret');
+    expect(statSync(file).mode & 0o077).toBe(0);
   });
 });

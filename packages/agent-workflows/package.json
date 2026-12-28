@@ -9,6 +9,7 @@
     "@pixelforge/code-generator": "workspace:*",
     "@pixelforge/core-client": "workspace:*",
     "@pixelforge/design-source": "workspace:*",
+    "@pixelforge/figma-rest": "workspace:*",
     "@pixelforge/project-analyzer": "workspace:*",
     "@pixelforge/shared-types": "workspace:*",
     "@pixelforge/storage": "workspace:*",

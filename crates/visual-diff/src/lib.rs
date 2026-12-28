@@ -6,12 +6,16 @@
 
 pub mod align;
 pub mod color;
+mod ignore;
 mod image_io;
 pub mod metrics;
 pub mod regions;
 mod render;
+mod sample;
 
+pub use ignore::{Area, Shape};
 pub use image_io::{load, ImageInfo};
+pub use sample::sample;
 
 use geometry::Rect;
 use image::RgbaImage;
@@ -67,12 +71,14 @@ pub struct Report {
     pub exact: metrics::Exact,
     pub color: metrics::ColorDiff,
     pub ssim: f64,
-    /// `None` when the image is too small for five scales.
+    /// `None` when the image is too small for five scales, or a part of it was left out.
     pub ms_ssim: Option<f64>,
     pub edges: metrics::Edges,
     pub mismatch_regions: Vec<regions::Mismatch>,
     pub mismatch_region_total: usize,
     pub regions: Vec<regions::RegionScore>,
+    /// Share of the image that was left out. Every other number is about the rest.
+    pub ignored_percent: f64,
     pub alignment: Option<align::Alignment>,
 }
 
@@ -84,21 +90,32 @@ pub struct Artifacts {
     pub mask: String,
 }
 
-pub fn compare(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, ImageInfo), named: &[NamedRegion], o: &Options) -> (Report, metrics::Maps) {
+pub fn compare(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, ImageInfo), named: &[NamedRegion], ignore: &[Area], o: &Options) -> (Report, metrics::Maps) {
     let a = image_io::flatten(reference, o.background);
-    let b = image_io::flatten(actual, o.background);
-    let maps = metrics::Maps::new(&a, &b, o.delta_e_threshold);
+    let mut b = image_io::flatten(actual, o.background);
+    let (w, h) = (a.width().max(b.width()) as usize, a.height().max(b.height()) as usize);
+    let left_out = ignore::mask(ignore, w, h);
+    // Windows and edges next to an area that is left out must not see what is in it.
+    if let Some(m) = &left_out {
+        for (x, y, p) in b.enumerate_pixels_mut().filter(|(x, y, _)| m[*y as usize * w + *x as usize]) {
+            if let Some(q) = a.get_pixel_checked(x, y) { *p = *q; }
+        }
+    }
+    let ignored = left_out.is_some();
+    let maps = metrics::Maps::new(&a, &b, o.delta_e_threshold, left_out);
     let (found, total) = regions::find(&maps, o);
     let report = Report {
         dimensions_match: a.dimensions() == b.dimensions(),
         exact: metrics::exact(&a, &b, &maps),
         color: metrics::color(&maps, o.delta_e_threshold),
         ssim: maps.mean_ssim(),
-        ms_ssim: metrics::ms_ssim(&a, &b),
+        // Its coarser scales mix pixels that count with others that do not.
+        ms_ssim: if ignored { None } else { metrics::ms_ssim(&a, &b) },
         edges: metrics::edges(&maps),
         mismatch_regions: found,
         mismatch_region_total: total,
         regions: regions::score(&maps, named),
+        ignored_percent: 100.0 * (1.0 - maps.counted() as f64 / maps.delta_e.len() as f64),
         alignment: (o.max_offset > 0).then(|| align::diagnose(&a, &b, o.max_offset)),
         reference: info.0,
         actual: info.1,
@@ -106,10 +123,10 @@ pub fn compare(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, Imag
     (report, maps)
 }
 
-pub fn compare_files(reference: &Path, actual: &Path, out: Option<&Path>, named: &[NamedRegion], o: &Options) -> Result<(Report, Option<Artifacts>), DiffError> {
+pub fn compare_files(reference: &Path, actual: &Path, out: Option<&Path>, named: &[NamedRegion], ignore: &[Area], o: &Options) -> Result<(Report, Option<Artifacts>), DiffError> {
     let (ra, rb) = rayon::join(|| load(reference), || load(actual));
     let ((a, ia), (b, ib)) = (ra?, rb?);
-    let (report, maps) = compare(&a, &b, (ia, ib), named, o);
+    let (report, maps) = compare(&a, &b, (ia, ib), named, ignore, o);
     let artifacts = out.map(|dir| render::write(dir, &a, &b, &maps, o)).transpose()?;
     Ok((report, artifacts))
 }

@@ -1,5 +1,6 @@
 import type { ElementInfo } from '@pixelforge/browser-runner';
 import type { DesignNode, ImageReport, Rect, RegionScore } from '@pixelforge/shared-types';
+import type { Picture } from './pictures.ts';
 import { looseText, union, type MappedNode, type MappingResult } from './mapping.ts';
 
 export type Category =
@@ -45,7 +46,7 @@ export interface Tolerances {
 }
 export const DEFAULT_TOLERANCES: Tolerances = { geometry: 1, textGeometry: 2, colorChannel: 2 };
 
-type Rgba = [number, number, number, number];
+export type Rgba = [number, number, number, number];
 export function parseColor(s: string): Rgba | null {
   const h = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
   if (h?.[1]) {
@@ -65,14 +66,14 @@ export function parseColor(s: string): Rgba | null {
   }
   return s === 'transparent' ? [0, 0, 0, 0] : null;
 }
-function sameColor(a: Rgba, b: Rgba, tol: number): boolean {
+export function sameColor(a: Rgba, b: Rgba, tol: number): boolean {
   if (a[3] < 0.004 && b[3] < 0.004) return true;
   return [0, 1, 2].every((i) => Math.abs(a[i]! - b[i]!) <= tol) && Math.abs(a[3] - b[3]) <= 0.01;
 }
-const px = (s: string | undefined) => { const n = parseFloat(s ?? ''); return Number.isFinite(n) ? n : null; };
-const round = (n: number) => Math.round(n * 100) / 100;
+export const px = (s: string | undefined) => { const n = parseFloat(s ?? ''); return Number.isFinite(n) ? n : null; };
+export const round = (n: number) => Math.round(n * 100) / 100;
 const roundRect = (r: Rect): Rect => ({ x: round(r.x), y: round(r.y), width: round(r.width), height: round(r.height) });
-const families = (s: string) => s.split(',').map((f) => f.trim().replace(/^["']|["']$/g, '').toLowerCase());
+export const families = (s: string) => s.split(',').map((f) => f.trim().replace(/^["']|["']$/g, '').toLowerCase());
 const mult = (r: Rect, k: number): Rect => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k });
 const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
@@ -86,6 +87,10 @@ export interface ClassifyInput {
   frame: { width: number; height: number };
   documentSize: { width: number; height: number };
   capturesViewport: boolean;
+  /** Pictures that need not be the design's own. Without this, every picture must be. */
+  pictures?: Picture[];
+  /** Nodes drawn inside a plain box that stands for a picture. The page shows the picture instead. */
+  stands?: ReadonlySet<string>;
   tolerances?: Partial<Tolerances>;
 }
 
@@ -133,6 +138,15 @@ export function classify(input: ClassifyInput): Classification {
     return { dx: 0, dy: 0 };
   };
   let carried = 0;
+  const ownDrawing = new Set<string>();
+  /** Whether what is around a node is drawn by a custom element. */
+  const insideOwn = (id: string | null): boolean => {
+    for (let n = id ? byId.get(id) : undefined; n; n = n.node.parentId ? byId.get(n.node.parentId) : undefined) {
+      const at = mapping.mappings.get(n.node.id);
+      if (at) return at.elements.some((i) => elements[i]!.tag.includes('-'));
+    }
+    return false;
+  };
 
   for (const { node, region } of nodes) {
     const m = mapping.mappings.get(node.id);
@@ -224,6 +238,9 @@ export function classify(input: ClassifyInput): Classification {
       }
     }
     if (!single) continue;
+    // Its own layers stand for the ones in Figma, and which of them carries the padding or the paint is its business.
+    if (first.tag.includes('-')) { ownDrawing.add(first.tag); continue; }
+    if (m.method !== 'attribute' && insideOwn(node.parentId)) continue;
 
     // ---- box styles ----
     const fills = node.style.fills.filter((f) => f.visible);
@@ -231,7 +248,8 @@ export function classify(input: ClassifyInput): Classification {
     if (!text && !isPicture) {
       const bg = parseColor(s['background-color'] ?? '');
       const only = fills[0];
-      if (bg && s['background-image'] === 'none' && fills.length <= 1 && (!only || only.kind === 'solid')) {
+      // Behind a mask, the background is the colour of a shape.
+      if (bg && s['background-image'] === 'none' && ['none', undefined].includes(s['mask-image']) && fills.length <= 1 && (!only || only.kind === 'solid')) {
         const c = only?.hex ? parseColor(only.hex) : ([0, 0, 0, 0] as Rgba);
         if (c && !check('styling', sameColor(c, bg, tol.colorChannel))) {
           add({ ...base, category: 'background', property: 'background-color', expected: only?.hex ?? 'none', actual: s['background-color'], difference: colorGap(c, bg), region: want,
@@ -267,7 +285,7 @@ export function classify(input: ClassifyInput): Classification {
         }
       }
       const shadows = node.style.effects.filter((e) => e.visible && e.kind.endsWith('_shadow')).length;
-      const cssShadows = s['box-shadow'] === 'none' ? 0 : (s['box-shadow'] ?? '').split(/,(?![^(]*\))/).length;
+      const cssShadows = visibleShadows(s['box-shadow'] ?? 'none');
       const filterShadow = (s['filter'] ?? '').includes('drop-shadow');
       if (!viaShadow && !filterShadow && !check('styling', shadows === cssShadows)) {
         add({ ...base, category: 'shadow', property: 'box-shadow', expected: `${shadows} shadow(s)`, actual: s['box-shadow'], difference: `${cssShadows - shadows} shadow(s)`, region: want,
@@ -300,13 +318,26 @@ export function classify(input: ClassifyInput): Classification {
       add({ ...base, category: 'opacity', property: 'opacity', expected: round(node.style.opacity), actual: opacity, difference: `${round(opacity - node.style.opacity)}`, region: want, suggestion: `Set opacity: ${round(node.style.opacity)}` });
     }
   }
+  if (ownDrawing.size) notes.push(`${[...ownDrawing].sort().slice(0, 8).join(', ')}${ownDrawing.size > 8 ? ', …' : ''} ${ownDrawing.size === 1 ? 'draws itself' : 'draw themselves'}: place, size and text were checked, and what is inside was judged by its pixels.`);
   if (carried) notes.push(`${carried} more nodes are out of place only because their container is.`);
+
+  // ---- pictures that may differ from the design's: judged by whether they are there and in proportion ----
+  const pictures = new Map(input.pictures?.map((p) => [p.nodeId, p]));
+  for (const p of pictures.values()) {
+    const { region, node } = byId.get(p.nodeId)!;
+    if (p.status === 'missing' || p.status === 'same') continue;
+    const base = { nodeId: p.nodeId, nodeName: p.name, selector: p.selector, category: 'asset' as const, region: region.visibleBounds };
+    if (!check('assets', p.status !== 'broken' && !p.stretched)) {
+      if (p.status === 'broken') add({ ...base, confidence: 0.95, property: 'image', expected: node.assets[0]?.reference ?? 'a picture', actual: 'did not load', difference: 'no picture', suggestion: "Check the address of the picture and the page's failed requests" });
+      else add({ ...base, confidence: 0.9, property: 'object-fit', expected: 'its own proportions', actual: 'fill', difference: 'stretched', suggestion: 'Set object-fit: cover, or give the picture the proportions of its box' });
+    }
+  }
 
   // ---- assets: judged by pixels, once the box itself is in place ----
   for (const { node, region } of nodes) {
     const isIcon = node.inferences.some((i) => i.property === 'role' && i.value === 'icon');
     const score = scores.get(node.id);
-    if ((!node.assets.length && !isIcon) || !score) continue;
+    if ((!node.assets.length && !isIcon) || !score || input.stands?.has(node.id) || !['same', 'missing', undefined].includes(pictures.get(node.id)?.status)) continue;
     const box = elementBox(node.id);
     if (box && (Math.abs(box.x - region.bounds.x) > 1 || Math.abs(box.y - region.bounds.y) > 1)) continue;
     // Anti-aliasing alone can touch a tenth of a small icon.
@@ -314,7 +345,7 @@ export function classify(input: ClassifyInput): Classification {
     const m = mapping.mappings.get(node.id);
     add({ nodeId: node.id, nodeName: node.name, selector: m ? elements[m.elements[0]!]!.selector : null, confidence: m?.confidence ?? 0.6, category: 'asset', property: isIcon ? 'icon' : 'image',
       expected: node.assets[0]?.reference ?? node.id, actual: `SSIM ${round(score.ssim)}`, difference: `${round(score.overThresholdPercent)}% of its pixels`, region: region.visibleBounds,
-      suggestion: 'Check that the right file is used, with the right crop and colour' });
+      suggestion: pictures.get(node.id)?.status === 'missing' ? 'The page shows no picture here; add one' : 'Check that the right file is used, with the right crop and colour' });
   }
 
   // ---- missing and extra ----
@@ -382,7 +413,17 @@ function textBlock(ink: Rect, lines: number, want: Rect, t: NonNullable<DesignNo
   return { ...want, x: at(t.alignHorizontal, ink.x, ink.width, want.width), y: at(t['alignVertical'] as string | null, top, height, want.height) };
 }
 
-function colorGap(a: Rgba, b: Rgba): string {
+/** Utility classes leave empty shadows such as `0 0 #0000` behind. */
+export function visibleShadows(css: string): number {
+  if (css === 'none') return 0;
+  return css.split(/,(?![^(]*\))/).filter((x) => {
+    const lengths = x.replace(/[a-z-]*\([^)]*\)/gi, '').match(/-?[\d.]+px/g) ?? [];
+    const color = parseColor(/[a-z-]+\([^)]*\)/i.exec(x)?.[0] ?? '');
+    return (!color || color[3] > 0) && lengths.some((l) => parseFloat(l) !== 0);
+  }).length;
+}
+
+export function colorGap(a: Rgba, b: Rgba): string {
   const d = [0, 1, 2].map((i) => Math.round(b[i]! - a[i]!));
   const alpha = round(b[3] - a[3]);
   return `rgb ${d.map((v) => (v > 0 ? `+${v}` : v)).join(', ')}${alpha ? `, alpha ${alpha > 0 ? '+' : ''}${alpha}` : ''}`;

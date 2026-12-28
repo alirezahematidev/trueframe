@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { applyChanges, correct, Corrector, DraftSources, editRule, findStyles, findTag, rulesIn, serveFolder, type CorrectInput } from '../packages/agent-workflows/src/index.ts';
 import { buildTree } from '../packages/code-generator/src/index.ts';
+import { findTokens, inspectProject, ProjectFiles, tailwindTheme } from '../packages/project-analyzer/src/index.ts';
 import { visualHarness } from './support/harness.ts';
 import { generateFor, htmlProject, writeFiles } from './support/project.ts';
 import { tempDir } from './support/servers.ts';
@@ -103,6 +104,27 @@ test('Tailwind classes are replaced one property at a time', () => {
   expect(d.read('src/A.jsx')).toContain('className="flex text-[#000] text-lg hover:text-red-500 gap-[4px]" data-pixelforge-node');
   expect([t.says('color', '#000'), t.says('color', '#111')]).toEqual([true, false]);
   expect(findStyles(d, { ...findTag(d, '10:3')!, name: 'i' }, ['left'])).toHaveProperty('where');
+});
+
+test("a correction speaks the project's own language, and leaves alone what is right", () => {
+  const css = '@import "tailwindcss";\n@theme { --color-ink: #111827; --color-brand: #2563EB; --spacing: 4px; --text-title: 20px; --text-title--line-height: 28px; --text-title--font-weight: 700; }';
+  writeFiles(dir.path, { 'package.json': '{"dependencies":{"react":"19","tailwindcss":"4"}}', 'src/app.css': css, 'src/A.jsx': 'export const A = () => <h2 className="px-4 py-2 text-title text-brand" data-pixelforge-node="10:3">x</h2>;' });
+  const files = new ProjectFiles(dir.path);
+  const d = new DraftSources(dir.path, ['src/A.jsx']);
+  const t = findStyles(d, findTag(d, '10:3')!, ['color'], tailwindTheme(files, inspectProject(files), findTokens(files)));
+  if ('reason' in t) throw new Error(t.reason);
+  const classes = () => /className="([^"]*)"/.exec(d.read('src/A.jsx'))![1]!.split(' ').sort();
+  // A name of the project says the same as the value behind it.
+  expect([t.says('color', '#2563EB'), t.says('color', '#111827'), t.says('font-size', '20px'), t.says('font-size', '18px')]).toEqual([true, false, true, false]);
+  t.set({ color: '#111827' });
+  expect(classes()).toEqual(['px-4', 'py-2', 'text-ink', 'text-title']);
+  t.set({ padding: '8px 16px 8px 12px' });
+  expect(classes()).toEqual(['pl-3', 'pr-4', 'py-2', 'text-ink', 'text-title']);
+  // One part of a text style is wrong: the others are kept as they are.
+  t.set({ 'line-height': '24px' });
+  expect(classes()).toEqual(expect.arrayContaining(['leading-6', 'text-[20px]', 'text-ink']));
+  expect(classes().join(' ')).toMatch(/font-(bold|\[(number:)?700\])/);
+  expect(classes()).not.toContain('text-title');
 });
 
 test('CSS is edited in place, keeping comments and formatting', () => {

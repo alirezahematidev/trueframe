@@ -57,19 +57,33 @@ export function mapNodes(nodes: MappedNode[], elements: ElementInfo[]): MappingR
 
   // Closest pairs first, so two nodes with the same text get their own elements.
   const byText = new Map<string, ElementInfo[]>();
+  // A component often shows its text without an element of its own for it. What stands for the component then holds the text too.
+  const parentOf = new Map(nodes.map((n) => [n.node.id, n.node.parentId]));
+  const texts = new Set(nodes.filter((n) => n.node.typography).map((n) => n.node.id));
+  const owners = new Map<number, string[]>();
+  for (const m of mappings.values()) for (const i of m.elements) owners.set(i, [...(owners.get(i) ?? []), m.nodeId]);
+  const within = (id: string, e: ElementInfo) => {
+    const mine = owners.get(e.index);
+    if (!mine) return !used.has(e.index);
+    if (mine.some((o) => texts.has(o))) return false;
+    for (let p = parentOf.get(id) ?? null; p; p = parentOf.get(p) ?? null) if (mine.includes(p)) return true;
+    return false;
+  };
   for (const e of elements) {
-    if (!e.text || used.has(e.index)) continue;
+    if (!e.text) continue;
     const k = looseText(e.fullText ?? e.text);
     byText.set(k, [...(byText.get(k) ?? []), e]);
   }
   const pairs: { id: string; e: ElementInfo; d: number; choices: number }[] = [];
   for (const { node, region } of nodes) {
     if (mappings.has(node.id) || !node.typography) continue;
-    const found = byText.get(looseText(node.typography.characters)) ?? [];
+    const found = (byText.get(looseText(node.typography.characters)) ?? []).filter((e) => within(node.id, e));
     for (const e of found) pairs.push({ id: node.id, e, d: distance(e.textRect ?? e.rect, region.bounds), choices: found.length });
   }
   for (const p of pairs.sort((a, b) => a.d - b.d)) {
-    if (mappings.has(p.id) || used.has(p.e.index)) continue;
+    if (mappings.has(p.id) || (used.has(p.e.index) && !owners.has(p.e.index))) continue;
+    // One text of a component is told apart from another by the element, so it is given away once.
+    owners.delete(p.e.index);
     mappings.set(p.id, { nodeId: p.id, elements: [p.e.index], method: 'text', confidence: p.choices === 1 ? 0.95 : 0.8 });
     used.add(p.e.index);
   }

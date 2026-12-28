@@ -4,6 +4,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { PixelForgeError } from '@pixelforge/shared-types';
 
 const SKIP = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'target', 'vendor', 'storybook-static']);
+/** Folders that hold nothing written by hand. */
+export const isSkipped = (name: string): boolean => SKIP.has(name) || name.startsWith('.');
 const MAX_FILES = 20_000;
 const MAX_BYTES = 1_000_000;
 
@@ -12,11 +14,15 @@ export class ProjectFiles {
   readonly root: string;
   readonly files: string[] = [];
   truncated = false;
-  readonly #cache = new Map<string, string>();
+  readonly #cache = new Map<string, { text: string; stamp: string }>();
+  readonly #before: ReadonlyMap<string, { text: string; stamp: string }> | undefined;
 
-  constructor(root: string) {
+  /** `before` saves reading again what has not changed since. `without` are files to leave out, such as those a design just became. */
+  constructor(root: string, before?: ProjectFiles, without: readonly string[] = []) {
     this.root = realpathSync(root);
+    this.#before = before?.root === this.root ? before.#cache : undefined;
     this.#walk(this.root);
+    if (without.length) this.files.splice(0, Infinity, ...this.files.filter((f) => !without.includes(f)));
     this.files.sort();
   }
   #walk(dir: string): void {
@@ -24,19 +30,26 @@ export class ProjectFiles {
       if (this.files.length >= MAX_FILES) { this.truncated = true; return; }
       // Symlinks are skipped: they can loop or lead out of the project.
       if (e.isDirectory()) {
-        if (!SKIP.has(e.name) && !e.name.startsWith('.')) this.#walk(join(dir, e.name));
+        if (!isSkipped(e.name)) this.#walk(join(dir, e.name));
       } else if (e.isFile()) this.files.push(relative(this.root, join(dir, e.name)).split(sep).join('/'));
     }
   }
   has(path: string): boolean { return existsSync(join(this.root, path)); }
-  read(path: string): string {
+  /** Empty for what is not there, lies outside, or is larger than `limit` bytes. */
+  read(path: string, limit = MAX_BYTES): string {
     const hit = this.#cache.get(path);
-    if (hit !== undefined) return hit;
+    if (hit) return hit.text;
     const full = join(this.root, path);
-    let text = '';
-    if (existsSync(full) && realpathSync(full).startsWith(this.root + sep) && statSync(full).size <= MAX_BYTES) text = readFileSync(full, 'utf8');
-    this.#cache.set(path, text);
-    return text;
+    let now = { text: '', stamp: '' };
+    if (existsSync(full) && realpathSync(full).startsWith(this.root + sep)) {
+      const { size, mtimeMs, ino } = statSync(full);
+      const stamp = `${ino} ${size} ${mtimeMs}`;
+      const old = this.#before?.get(path);
+      if (old?.stamp === stamp) now = old;
+      else if (size <= limit) now = { text: readFileSync(full, 'utf8'), stamp };
+    }
+    this.#cache.set(path, now);
+    return now.text;
   }
   json(path: string): Record<string, unknown> | undefined {
     try { return JSON.parse(stripJsonComments(this.read(path))) as Record<string, unknown>; } catch { return undefined; }

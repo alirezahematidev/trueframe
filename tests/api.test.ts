@@ -1,5 +1,5 @@
 import { request } from 'node:http';
-import { chmodSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -51,7 +51,7 @@ test('other sites and other host names are refused', async () => {
 });
 
 test('keys can be stored and removed, and are never sent back', async () => {
-  expect((await put('/api/credentials', { figmaToken: TOKEN })).body.credentials).toEqual({ figmaToken: true, figmaTokenType: 'pat', anthropicApiKey: false });
+  expect((await put('/api/credentials', { figmaToken: TOKEN })).body.credentials).toEqual({ figmaToken: true, figmaTokenType: 'pat', anthropicApiKey: false, from: { figmaToken: 'person', anthropicApiKey: null } });
   expect(p.config.figmaToken).toBe(TOKEN);
   const file = join(p.config.dataDir, 'credentials.json');
   expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -158,4 +158,66 @@ test('folders can be browsed to choose a project, by name only', async () => {
   expect((await send('/api/folders', { headers: { origin: 'https://evil.example' } })).status).toBe(403);
   // Agents have no such tool.
   expect([...p.tools.keys()].filter((n) => n.includes('folder'))).toEqual([]);
+});
+
+test('a person chooses the project; what holds nearly everything, or lies outside of fixed folders, is refused', async () => {
+  const [one, home] = [join(dir.path, 'one'), join(dir.path, 'person')];
+  mkdirSync(join(one, 'src'), { recursive: true });
+  writeFileSync(join(one, 'package.json'), '{"name":"one","dependencies":{"react":"19"}}');
+  const real = realpathSync(one);
+  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off' }, dir.path));
+  const own = await startApi(mine, { port: 0, dist: join(dir.path, 'no-dist') });
+  const login = await fetch(`${own.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: new URL(own.loginUrl).hash.replace('#key=', '') }) });
+  const headers = { 'content-type': 'application/json', cookie: login.headers.get('set-cookie')!.split(';')[0]! };
+  const choose = async (path: string, more: Record<string, string> = {}) => { const r = await fetch(`${own.url}/api/project`, { method: 'POST', headers: { ...headers, ...more }, body: JSON.stringify({ path }) }); return { status: r.status, body: await r.json() as any }; };
+  const read = async (path: string) => (await fetch(own.url + path, { headers })).json() as Promise<any>;
+  expect((await read('/api/overview')).project).toBe(null);
+  expect((await choose(one, { cookie: '' })).status).toBe(401);
+  expect((await choose(one, { origin: 'https://evil.example' })).status).toBe(403);
+  for (const path of ['', '/', '~', homedir(), join(one, 'nope'), join(one, 'package.json')]) expect((await choose(path)).status, path).toBe(400);
+  expect((await read('/api/overview')).project).toBe(null);
+
+  expect((await choose(`${one}/src/..`)).body).toMatchObject({ project: { root: real, name: 'one', framework: 'React' }, dataDir: join(real, '.pixelforge') });
+  expect((await read('/api/storage')).dataDir).toBe(join(real, '.pixelforge'));
+  expect(await read('/api/overview')).toMatchObject({ project: { root: real, name: 'one' }, projects: [{ root: real, name: 'one' }] });
+  // Still the same one: nothing is opened a second time.
+  expect((await choose(one)).status).toBe(200);
+  await own.close();
+  await mine.close();
+
+  const fixed = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_PROJECT_ROOTS: join(dir.path, 'person') }, dir.path));
+  const strict = await startApi(fixed, { port: 0, dist: join(dir.path, 'no-dist') });
+  const again = await fetch(`${strict.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: new URL(strict.loginUrl).hash.replace('#key=', '') }) });
+  const r = await fetch(`${strict.url}/api/project`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: again.headers.get('set-cookie')!.split(';')[0]! }, body: JSON.stringify({ path: one }) });
+  expect([r.status, (await r.json() as any).error.code]).toEqual([400, 'project_not_allowed']);
+  await strict.close();
+  await fixed.close();
+});
+
+test('whoever looks is told what changed, and which project is open', async () => {
+  const [a, b] = [join(dir.path, 'first'), join(dir.path, 'second')];
+  for (const d of [a, b]) { mkdirSync(d); writeFileSync(join(d, 'package.json'), '{}'); }
+  expect((await post('/api/project', { path: a })).status).toBe(200);
+  const r = await send('/api/events');
+  const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const told: { topics: string[]; files: string[] }[] = [];
+  void (async () => { for (let text = '';;) { const { value, done } = await reader.read(); if (done) return; text += value; const parts = text.split('\n\n'); text = parts.pop()!; for (const x of parts) if (x.startsWith('event: change')) told.push(JSON.parse(x.split('data: ')[1]!)); } })().catch(() => undefined);
+  const about = (topic: string) => expect.poll(() => told.find((t) => t.topics.includes(topic)), { timeout: 5000 });
+  await new Promise((f) => { setTimeout(f, 300); });
+  writeFileSync(join(a, 'page.html'), '<p>');
+  await about('code').toEqual({ topics: ['code'], files: ['page.html'] });
+  p.store.createSession({});
+  await about('sessions').toBeTruthy();
+  await put('/api/settings', { maxIterations: 6 });
+  await about('settings').toBeTruthy();
+  await post('/api/project', { path: b });
+  await about('project').toBeTruthy();
+  // The one that was left is no longer followed; the new one is.
+  told.length = 0;
+  await new Promise((f) => { setTimeout(f, 300); });
+  writeFileSync(join(a, 'late.html'), '<p>');
+  writeFileSync(join(b, 'here.html'), '<p>');
+  await about('code').toEqual({ topics: ['code'], files: ['here.html'] });
+  expect(told.flatMap((t) => t.files)).not.toContain('late.html');
+  await reader.cancel();
 });

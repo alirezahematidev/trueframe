@@ -17,7 +17,17 @@ fn alias_id(v: &Value) -> Option<&str> {
     (v.get("type")?.as_str()? == "VARIABLE_ALIAS").then(|| v.get("id")?.as_str()).flatten()
 }
 
+/// A source that cannot tell a collection or mode leaves its name empty. That is not a name.
+fn named(s: &str) -> Option<String> {
+    (!s.is_empty()).then(|| s.to_string())
+}
+
 impl Variables {
+    /// True for a variable whose source said it could not name it.
+    pub fn is_unnamed(&self, id: &str) -> bool {
+        self.0.pixelforge_unnamed.contains_key(id)
+    }
+
     /// Follows aliases to a literal. `modes` maps collection ID to the active mode;
     /// a collection not listed uses its default mode, as Figma does.
     fn resolve(&self, id: &str, modes: &BTreeMap<String, String>) -> Resolution {
@@ -31,7 +41,8 @@ impl Variables {
             }
             r.chain.push(current.clone());
             let Some(var) = self.0.variables.get(&current) else {
-                r.reason = Some(format!("variable {current} is not in the file's variables"));
+                r.reason = Some(self.0.pixelforge_unnamed.get(&current).cloned()
+                    .unwrap_or_else(|| format!("variable {current} is not in the file's variables")));
                 return r;
             };
             let collection = self.0.variable_collections.get(&var.variable_collection_id);
@@ -44,10 +55,14 @@ impl Variables {
             // The mode that matters to the reader is that of the variable they bound.
             if r.mode.is_none() {
                 let name = collection.and_then(|c| c.modes.iter().find(|m| m.mode_id == mode));
-                r.mode = Some(name.map_or(mode.clone(), |m| m.name.clone()));
+                r.mode = name.map_or(Some(mode.clone()), |m| named(&m.name));
             }
             let Some(v) = var.values_by_mode.get(&mode) else {
-                r.reason = Some(format!("{} has no value for mode {mode}", var.name));
+                r.reason = Some(if collection.is_some_and(|c| c.name.is_empty()) {
+                    format!("{} has different values here, and its modes are not known", var.name)
+                } else {
+                    format!("{} has no value for mode {mode}", var.name)
+                });
                 return r;
             };
             match alias_id(v) {
@@ -106,7 +121,7 @@ pub fn bindings(node: &Value, modes: &BTreeMap<String, String>, vars: Option<&Va
         TokenBinding {
             property,
             name: var.map(|v| v.name.clone()),
-            collection: var.and_then(|v| vars.0.variable_collections.get(&v.variable_collection_id)).map(|c| c.name.clone()),
+            collection: var.and_then(|v| vars.0.variable_collections.get(&v.variable_collection_id)).and_then(|c| named(&c.name)),
             mode: r.mode,
             alias_chain: r.chain,
             value: r.value,

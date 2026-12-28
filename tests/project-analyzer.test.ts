@@ -2,7 +2,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { TokensReport } from '../packages/core-client/src/index.ts';
-import { authorizeProject, cssValue, findComponents, findTokens, inspectProject, matchComponent, matchTokens, ProjectFiles } from '../packages/project-analyzer/src/index.ts';
+import { asLinks, authorizeProject, chosen, cssValue, figmaKey, findComponents, findTokens, inspectProject, matchComponent, matchTokens, ProjectFiles } from '../packages/project-analyzer/src/index.ts';
 import type { DesignNode } from '../packages/shared-types/src/index.ts';
 import { tempDir } from './support/servers.ts';
 
@@ -42,6 +42,8 @@ test('a Next.js, Tailwind v4 and shadcn project', () => {
   });
   expect(inspectProject(p).styling[0]?.value).toContain('v4');
   const button = findComponents(p).components.find((c) => c.name === 'Button')!;
+  // What the browser defines is optional, whatever the component takes out of it.
+  expect(button.props.filter((x) => !x.optional)).toEqual([]);
   expect(button).toMatchObject({ file: 'src/components/ui/button.tsx', usages: 2, exportKind: 'named', acceptsChildren: null });
   expect(Object.fromEntries(button.props.map((x) => [x.name, x.values]))).toMatchObject({ variant: ['primary', 'destructive'], size: ['sm', 'lg'], loading: ['true', 'false'] });
   const tokens = findTokens(p);
@@ -99,6 +101,54 @@ test('only allowed folders can be read, links included', () => {
   other.remove();
 });
 
+test('whether a prop is needed is only said where a type says it', () => {
+  const p = project({
+    'a.jsx': `export function A({ title, size = 'sm', ...rest }) { return <i />; }`,
+    'b.tsx': `import type { Base } from './types';\nexport const B: React.FC<Base & { label: string; hint?: string }> = ({ label, hint, tone }) => <i />;`,
+  });
+  const [a, b] = ['A', 'B'].map((n) => findComponents(p).components.find((c) => c.name === n)!);
+  const said = (c: typeof a) => Object.fromEntries(c!.props.map((x) => [x.name, x.optional]));
+  expect([said(a), a!.openProps]).toEqual([{ title: null, size: true }, true]);
+  expect([said(b), b!.openProps]).toEqual([{ label: false, hint: true, tone: null }, true]);
+});
+
+test('props are read from the file they are declared in', () => {
+  const p = project({
+    'tsconfig.json': '{ "references": [{ "path": "./apps/web/tsconfig.json" }] }',
+    'apps/web/tsconfig.json': '{ "compilerOptions": { "baseUrl": "src", "paths": { "@/*": ["*"] } } }',
+    'apps/web/src/kit/index.ts': `export * from './types'; export { buttonVariants as looks } from './looks';`,
+    'apps/web/src/kit/types.ts': `type Tone = 'calm' | 'loud'; interface Props { tone: Tone; note?: string } export type { Props as Base };`,
+    'apps/web/src/kit/looks.js': `export const buttonVariants = cva('', { variants: { size: { sm: '', lg: '' } } });`,
+    'apps/web/src/Chip.tsx': `import type { Base as B } from '@/kit'; import { looks } from './kit/index.js'; import type { Far } from 'some-package';
+type Tone = number;
+export const Chip = (p: B & VariantProps<typeof looks>) => <i />;
+export const Other = (p: B & Far) => <i />;`,
+  });
+  const [chip, other] = ['Chip', 'Other'].map((n) => findComponents(p).components.find((c) => c.name === n)!);
+  // A type is read as its own file means it, whatever the same name is here.
+  expect(chip).toMatchObject({ openProps: false, props: [{ name: 'tone', optional: false, values: ['calm', 'loud'] }, { name: 'note', optional: true }, { name: 'size', values: ['sm', 'lg'] }] });
+  expect(other).toMatchObject({ openProps: true, props: [{ name: 'tone' }, { name: 'note' }] });
+});
+
+test('values are read from the objects and lists a type is made of', () => {
+  const p = project({ 'a.tsx': `const SIZE = { large: 1, 'x-small': 2 } as const; const LOOK = { a: 'calm', b: 'loud' } as const; const LIST = ['one', 'two'] as const; const LOOSE = ['one']; const SPREAD = { ...SIZE, more: 1 };
+type Size = keyof typeof SIZE;
+export const A = (p: { size: Size; look?: (typeof LOOK)[keyof typeof LOOK]; step?: (typeof LIST)[number]; any?: (typeof LOOSE)[number]; most?: keyof typeof SPREAD }) => <i />;` });
+  const values = Object.fromEntries(findComponents(p).components[0]!.props.map((x) => [x.name, x.values]));
+  // Where not every value can be told, none is claimed.
+  expect(values).toEqual({ size: ['large', 'x-small'], look: ['calm', 'loud'], step: ['one', 'two'], any: [], most: [] });
+});
+
+test('a changed project is seen as it is now, however soon it is read again', () => {
+  const first = project({ 'a.ts': 'one', 'b.ts': 'same' });
+  expect([first.read('a.ts'), first.read('b.ts')]).toEqual(['one', 'same']);
+  writeFileSync(join(dir.path, 'a.ts'), 'two');
+  writeFileSync(join(dir.path, 'c.ts'), 'new');
+  const next = new ProjectFiles(dir.path, first);
+  expect(next.files).toEqual(['a.ts', 'b.ts', 'c.ts']);
+  expect(next.files.map((f) => next.read(f))).toEqual(['two', 'same', 'new']);
+});
+
 describe('matching', () => {
   const node = (name: string, props: [string, string, string][]) => ({ id: '1:1', name, component: { componentSetName: name, properties: props.map(([n, kind, value]) => ({ name: n, kind, value, id: null })) } }) as unknown as DesignNode;
   const components = () => findComponents(project({ 'button.tsx': BUTTON, 'icon.tsx': 'export const IconButton = () => <button/>;', 'card.tsx': 'export const Card = () => <div/>;' })).components;
@@ -108,9 +158,53 @@ describe('matching', () => {
     expect(best).toMatchObject({ component: 'Button', usage: '<Button variant="primary" size="lg">Buy</Button>', unmappedProps: ['Icon=true'] });
     expect(rest.every((c) => c.score < best!.score)).toBe(true);
   });
+  test('a variant becomes a flag only where the prop is one', () => {
+    const [c] = findComponents(project({ 'a.tsx': 'export const Tile = (p: { disabled?: boolean; image?: Picture }) => <i />;' })).components;
+    const as = (state: string) => matchComponent(node('Tile', [['State', 'variant', state]]), [c!])[0];
+    expect(as('Disabled')?.mappedProps).toEqual({ disabled: 'true' });
+    expect(as('Image')).toMatchObject({ mappedProps: {}, unmappedProps: ['State=Image'] });
+  });
   test('nothing similar gives no match', () => expect(matchComponent(node('Stepper', [['Size', 'variant', 'Large']]), components())).toEqual([]));
   test('a mapping made by hand wins', () => {
-    expect(matchComponent(node('Button', []), components(), { component: 'Card', file: 'card.tsx' })[0]).toMatchObject({ component: 'Card', source: 'manual', score: 1 });
+    expect(matchComponent(node('Button', []), components(), { component: 'Card', file: 'card.tsx', figmaName: null, props: [], defaults: {} })[0]).toMatchObject({ component: 'Card', source: 'manual', score: 1 });
+  });
+
+  describe('a link', () => {
+    const link = (v: Record<string, unknown>) => asLinks(new Map([['k', v]])).get('k')!;
+    const PILL = `export interface PillProps { tone: 'brand' | 'plain'; text: string; cols?: 1 | 2; big?: boolean }
+export default function Pill({ tone, text, cols, big }: PillProps) { return <b>{text}</b>; }`;
+    const pill = () => findComponents(project({ 'pill.tsx': PILL, 'button.tsx': BUTTON })).components;
+    const figma = node('Button', [['Type', 'variant', 'Primary'], ['Columns', 'variant', '2'], ['Icon', 'boolean', 'true'], ['Title', 'layer', 'Buy']]);
+
+    test('takes properties, values and loose texts where the person said', () => {
+      const l = link({ component: 'Pill', file: 'pill.tsx', props: [{ figma: 'Type', prop: 'tone', values: { Primary: 'brand' } }, { figma: 'Columns', prop: 'cols' }, { figma: 'Icon', prop: null }, { figma: 'layer:Title', prop: 'text' }], defaults: { big: 'true', tone: 'plain' } });
+      const [best] = matchComponent({ ...figma, texts: ['Buy'] }, pill(), l);
+      expect(best).toMatchObject({ component: 'Pill', source: 'manual', usage: '<Pill tone="brand" cols={2} text="Buy" big />', unmappedProps: [], problem: null });
+    });
+    test('says what would be lost', () => {
+      const [best] = matchComponent({ ...figma, texts: ['Buy'] }, pill(), link({ component: 'Pill', file: 'pill.tsx' }));
+      expect(best).toMatchObject({ problem: 'its required tone, text could not be told from the design', unmappedProps: ['Type=Primary', 'Columns=2', 'Icon=true'] });
+      const l = link({ component: 'Pill', file: 'pill.tsx', defaults: { tone: 'plain', text: '' } });
+      expect(matchComponent({ ...figma, texts: ['Buy'] }, pill(), l)[0]?.problem).toBe('not all of its text could be passed to it ("Buy")');
+    });
+    test('may use a prop of a type that could not be read, and no other', () => {
+      const l = (component: string, file: string) => link({ component, file, props: [{ figma: 'Icon', prop: 'disabled' }] });
+      expect(pill().map((c) => [c.name, c.openProps])).toEqual([['Button', true], ['Pill', false]]);
+      expect(matchComponent(figma, pill(), l('Button', 'button.tsx'))[0]?.mappedProps).toMatchObject({ disabled: 'true' });
+      expect(matchComponent(figma, pill(), l('Pill', 'pill.tsx'))[0]).toMatchObject({ mappedProps: {}, unmappedProps: expect.arrayContaining(['Icon=true']) });
+    });
+    test('decides alone: nothing takes the place of a component that is gone', () => {
+      const plain = node('Button', [['Type', 'variant', 'Primary']]);
+      expect(chosen(matchComponent(plain, pill()))?.component).toBe('Button');
+      for (const l of [link({ component: null }), link({ component: 'Gone', file: 'gone.tsx' })]) expect(chosen(matchComponent(plain, pill(), l), l)).toBeNull();
+    });
+    test('belongs to the component, not to its place in one file', () => {
+      const c = { componentId: '1:2', componentKey: 'abc', componentSetId: null, componentSetKey: null };
+      expect(figmaKey({ id: '5:5', component: c }, 'A')).toBe(figmaKey({ id: '9:9', component: { ...c, componentId: '7:7' } }, 'B'));
+      expect(figmaKey({ id: '5:5', component: { ...c, componentSetId: '1:1', componentSetKey: 'set' } }, 'A')).toBe('set');
+      // Without a key, the same ID in another file is something else.
+      expect(figmaKey({ id: '5:5', component: { ...c, componentKey: null } }, 'A')).not.toBe(figmaKey({ id: '5:5', component: { ...c, componentKey: null } }, 'B'));
+    });
   });
 
   test('tokens need the name and the value to agree', () => {

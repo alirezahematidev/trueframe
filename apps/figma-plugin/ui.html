@@ -23,13 +23,13 @@
   $('key').oninput = () => { tell({ type: 'key', key: $('key').value.trim() }); update(); };
   $('send').onclick = () => { busy = true; update(); say('Reading…'); tell({ type: 'send' }); };
 
-  async function send({ snapshot, missing }) {
+  async function send({ snapshot, missing, notes = 0, animated = 0 }) {
     say('Sending…');
     try {
       const r = await fetch(ADDRESS, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${$('key').value.trim()}` }, body: JSON.stringify(snapshot) });
       const v = await r.json();
       if (!r.ok) say(v.error?.message ?? `PixelForge answered ${r.status}`, true);
-      else say(`Sent "${v.node}" with ${v.variables} variables.${missing ? ` ${missing} could not be read.` : ''}`);
+      else say(`Sent "${v.node}" with ${v.variables} variables${notes ? `, ${notes} notes` : ''}${animated ? `, ${animated} animated layers` : ''}.${missing ? ` ${missing} could not be read.` : ''}`);
     } catch { say('PixelForge does not answer. Start its dashboard on port 4777.', true); }
   }
   onmessage = async (e) => {

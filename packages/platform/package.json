@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./home": "./src/home.ts", "./agents": "./src/agents.ts" },
   "dependencies": {
     "@pixelforge/agent-runtime": "workspace:*",
     "@pixelforge/agent-workflows": "workspace:*",

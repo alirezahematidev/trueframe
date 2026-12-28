@@ -1,33 +1,21 @@
+import { figmaKey } from '@pixelforge/project-analyzer/match';
 import type { DesignNode, Page as Paged, Rect, Region, Row } from '@pixelforge/shared-types';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
-import { artifactUrl, go, href, tool, useAction, useLoad, type Route } from '../api.ts';
+import { all, artifactUrl, go, href, tool, useAction, useLoad, type Route } from '../api.ts';
+import { BehaviourOf, HowToRead, unread, useBehaviour, type FrameBehaviour } from '../behaviour.tsx';
 import { Button, CopyButton, LinkButton, Opener, SearchField, Segmented, Select, Toggle } from '../controls.tsx';
+import { DeviceOf, notBuilt, useDevice, type DeviceParts, type NotBuilt } from '../device.tsx';
+import { FrameChoice, framesOf, isWhole } from '../frames.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { useOverview } from '../overview-data.ts';
+import { Player } from '../player.tsx';
+import { remove, RemoveButton } from '../remove.tsx';
 import { Stage, type Box } from '../stage.tsx';
 import { Empty, Facts, Loading, Notice, Page, Problem, Section, When } from '../ui.tsx';
 import { linkError } from './runs.tsx';
 
 type Tree = Paged<Row> & { designId: string; partial?: string };
-const PAGE = 200;
-/** Reads every page of a list, up to a size a browser can still show. */
-async function all<T>(
-  name: string,
-  args: object,
-  max = 4000,
-): Promise<{ items: T[]; total: number; first: Record<string, unknown> }> {
-  const items: T[] = [];
-  let first: Record<string, unknown> | undefined;
-  for (let offset: number | null = 0; offset !== null && items.length < max;) {
-    // Each page says where the next one starts.
-    const r: Paged<T> = await tool<Paged<T>>(name, { ...args, offset, limit: PAGE });
-    first ??= r as unknown as Record<string, unknown>;
-    items.push(...r.items);
-    offset = r.nextOffset;
-  }
-  return { items, total: Number(first?.['total'] ?? items.length), first: first ?? {} };
-}
 const nodeLink = (designId: string, nodeId: string) => designId.replace(/\/.*$/, `/${nodeId}`);
 
 export function DesignPage({ route }: { route: Route }) {
@@ -74,6 +62,10 @@ export function DesignPage({ route }: { route: Route }) {
                   <span className="soft">
                     <When at={d.openedAt} />
                   </span>
+                  <RemoveButton
+                    tip="Delete this design"
+                    onClick={() => remove({ kind: 'design', id: d.id, name: d.name })}
+                  />
                 </li>
               ))}
             </ul>
@@ -94,25 +86,42 @@ export function DesignPage({ route }: { route: Route }) {
         </>
       }
     >
-      <Explorer key={design} design={design} selected={route.query.get('n')} />
+      <Explorer
+        key={design}
+        design={design}
+        selected={route.query.get('n')}
+        playing={route.query.get('v') === 'play'}
+      />
     </Page>
   );
 }
 
+const VIEWS = [
+  { value: 'picture', label: 'Picture' },
+  { value: 'play', label: 'Prototype' },
+] as const;
 const PANES = [
   { value: 'layers', label: 'Layers' },
   { value: 'picture', label: 'Picture' },
   { value: 'details', label: 'Details' },
 ] as const;
-function Explorer({ design, selected }: { design: string; selected: string | null }) {
+function Explorer({ design, selected, playing }: { design: string; selected: string | null; playing: boolean }) {
   const tree = useLoad(design, async () => {
     const r = await all<Row>('figma_get_node_tree', { design, maxDepth: 50 });
     return { ...r, designId: String(r.first['designId']), partial: r.first['partial'] as Tree['partial'] };
   });
   const id = tree.data?.designId ?? null;
   const root = tree.data?.items[0];
-  const isFile = root?.type === 'DOCUMENT';
-  const picture = useLoad(id && !isFile ? `pic ${id}` : null, () =>
+  const isFile = isWhole(root);
+  const behaviour = useBehaviour(isFile ? null : id, root?.id ?? null);
+  const device = useDevice(isFile ? null : id, root?.id ?? null);
+  const items = tree.data?.items;
+  const apart = useMemo(() => notBuilt(items ?? [], device.data), [items, device.data]);
+  const rows = useMemo<Marked[]>(
+    () => (items ?? []).map((r) => (apart.has(r.id) ? Object.assign({}, r, { notBuilt: true }) : r)),
+    [items, apart],
+  );
+  const picture = useLoad(id && !isFile && !playing ? `pic ${id}` : null, () =>
     tool<{ artifact: { id: string }; width: number; height: number; scale: number; warnings: string[] }>(
       'figma_get_node_screenshot',
       { design: id, scale: 2 },
@@ -121,7 +130,9 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
   const regions = useLoad(id && !isFile ? `reg ${id}` : null, () =>
     all<Region>('design_get_visual_regions', { design: id }),
   );
-  const select = (n: string | null) => go('design', null, { d: design, n });
+  const show = (n: string | null, v: 'picture' | 'play') =>
+    go('design', null, { d: design, n, v: v === 'play' ? v : null });
+  const select = (n: string | null) => show(n, playing ? 'play' : 'picture');
   const [outlines, setOutlines] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [pane, setPane] = useState<(typeof PANES)[number]['value']>('picture');
@@ -141,6 +152,14 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
     ) : (
       <Loading rows={6} label="Reading the design from Figma…" />
     );
+  const views = (
+    <Segmented
+      label="What to show"
+      options={VIEWS}
+      value={playing ? 'play' : 'picture'}
+      onChange={(v) => show(selected, v)}
+    />
+  );
   return (
     <>
       <div className="only-small">
@@ -148,7 +167,7 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
       </div>
       <div className="panes" data-pane={pane}>
         <Layers
-          rows={tree.data.items}
+          rows={rows}
           total={tree.data.total}
           selected={selected}
           designId={id!}
@@ -157,11 +176,23 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
         />
         <div className="centre">
           {tree.data.partial && <Notice>{tree.data.partial}</Notice>}
-          <Problem error={picture.error} retry={picture.reload} />
+          {!playing && <Problem error={picture.error} retry={picture.reload} />}
           {isFile ? (
-            <Empty icon="frame" title="Choose a frame">
-              Open one from the list to see its picture and values.
-            </Empty>
+            <div className="choose">
+              <h2>Choose a frame</h2>
+              <p className="soft">
+                This link is to a whole {root?.type === 'CANVAS' ? 'page' : 'file'}. Its frames have a picture, values
+                and code.
+              </p>
+              <FrameChoice frames={framesOf(tree.data.items, id!)} to={(d) => href('design', null, { d })} />
+            </div>
+          ) : playing ? (
+            <Player
+              design={id!}
+              frame={root!.id}
+              toolbar={views}
+              unread={unread(behaviour.data) ? <HowToRead what={unread(behaviour.data)!} /> : null}
+            />
           ) : p ? (
             <Stage
               layers={[{ id: 'figma', url: artifactUrl(p.artifact.id), label: 'Figma render' }]}
@@ -172,22 +203,28 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
               showAll={outlines}
               onSelect={select}
               toolbar={
-                <span className="toggles">
-                  <Toggle on={outlines} onChange={setOutlines} icon="outline" tip="Outline every layer" />
-                  <Toggle
-                    on={hidden}
-                    onChange={setHidden}
-                    icon="unclip"
-                    tip="Show boxes as they are before a parent clips them"
-                  />
-                </span>
+                <>
+                  {views}
+                  <span className="toggles">
+                    <Toggle on={outlines} onChange={setOutlines} icon="outline" tip="Outline every layer" />
+                    <Toggle
+                      on={hidden}
+                      onChange={setHidden}
+                      icon="unclip"
+                      tip="Show boxes as they are before a parent clips them"
+                    />
+                  </span>
+                </>
               }
             />
           ) : (
             !picture.error && (
-              <div className="stage waiting">
-                <i className="spin" />
-                Figma is drawing the frame…
+              <div className="stage">
+                <div className="bar">{views}</div>
+                <div className="filler">
+                  <i className="spin" />
+                  Figma is drawing the frame…
+                </div>
               </div>
             )
           )}
@@ -196,7 +233,18 @@ function Explorer({ design, selected }: { design: string; selected: string | nul
           designId={id!}
           nodeId={selected ?? root?.id ?? null}
           frameId={isFile ? null : (root?.id ?? null)}
+          behaviour={behaviour.data}
+          device={device.data}
+          apart={apart}
           onSelect={select}
+          onPlay={
+            playing
+              ? null
+              : () => {
+                  setPane('picture');
+                  show(selected, 'play');
+                }
+          }
         />
       </div>
     </>
@@ -213,6 +261,15 @@ const TYPES: Record<string, IconName> = {
   DOCUMENT: 'file',
   CANVAS: 'file',
 };
+/** `notBuilt`: only shows the design on a device. */
+type Marked = Row & { notBuilt?: boolean };
+/** What a layer has besides its look. */
+const MARKS = [
+  { value: '~notes', label: 'With notes', says: 'has a note', icon: 'note', has: (r: Row) => !!r.notes },
+  { value: '~reacts', label: 'That react', says: 'reacts', icon: 'hotspot', has: (r: Row) => !!r.interactions },
+  { value: '~moves', label: 'That move', says: 'is animated', icon: 'motion', has: (r: Row) => !!r.animated },
+  { value: '~device', label: 'Not built', says: 'not built', icon: 'device', has: (r: Marked) => !!r.notBuilt },
+] as const;
 const scale = (r: Rect, k: number): Rect => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k });
 
 const focusRow = (x: Element | null) => x?.querySelector<HTMLElement>('.layer')?.focus();
@@ -235,25 +292,29 @@ function Layers({
   isFile,
   onSelect,
 }: {
-  rows: Row[];
+  rows: Marked[];
   total: number;
   selected: string | null;
   designId: string;
   isFile: boolean;
   onSelect: (id: string) => void;
 }) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // On a page, its frames come first; what is in them opens on request.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(
+    () => new Set(rows[0]?.type === 'CANVAS' ? rows.filter((r) => r.children && r.depth > 0).map((r) => r.id) : []),
+  );
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
   const list = useRef<HTMLUListElement>(null);
   const types = useMemo(() => [...new Set(rows.map((r) => r.type))].toSorted(), [rows]);
+  const marks = MARKS.filter((m) => rows.some((r) => m.has(r)));
   const filtering = !!(query || type);
   const shown = useMemo(() => {
     const q = query.toLowerCase();
     if (filtering)
       return rows.filter(
         (r) =>
-          (!type || r.type === type) &&
+          (!type || r.type === type || MARKS.some((m) => m.value === type && m.has(r))) &&
           (!q ||
             r.name.toLowerCase().includes(q) ||
             r.text?.toLowerCase().includes(q) ||
@@ -322,6 +383,7 @@ function Layers({
             hideLabel
             options={[
               { value: '', label: 'All types' },
+              ...marks.map((m) => ({ value: m.value, label: m.label, icon: m.icon })),
               ...types.map((t) => ({ value: t, label: t.charAt(0) + t.slice(1).toLowerCase().replaceAll('_', ' ') })),
             ]}
             value={type}
@@ -374,11 +436,18 @@ function Layers({
                   className="layer"
                   aria-current={r.id === selected || undefined}
                   onClick={() => onSelect(r.id)}
-                  data-tip={`${r.component ?? r.type.toLowerCase().replaceAll('_', ' ')}${r.text ? `: ${r.text.slice(0, 120)}` : ''}${r.hidden ? ', hidden' : ''}`}
+                  data-tip={`${r.component ?? r.type.toLowerCase().replaceAll('_', ' ')}${r.text ? `: ${r.text.slice(0, 120)}` : ''}${r.hidden ? ', hidden' : ''}${MARKS.map((m) => (m.has(r) ? `, ${m.says}` : '')).join('')}`}
                 >
                   <Icon name={TYPES[r.type] ?? 'shape'} size={14} />
                   <span dir="auto">{r.name}</span>
                   {r.hidden && <Icon name="hidden" size={13} />}
+                  {MARKS.some((m) => m.has(r)) && (
+                    <em className="marks">
+                      {MARKS.filter((m) => m.has(r)).map((m) => (
+                        <Icon key={m.value} name={m.icon} size={13} />
+                      ))}
+                    </em>
+                  )}
                   {r.warnings ? (
                     <em className="count warn" aria-label={`${r.warnings} warnings`}>
                       {r.warnings}
@@ -405,12 +474,20 @@ function Inspector({
   designId,
   nodeId,
   frameId,
+  behaviour,
+  device,
+  apart,
   onSelect,
+  onPlay,
 }: {
   designId: string;
   nodeId: string | null;
   frameId: string | null;
+  behaviour: FrameBehaviour | undefined;
+  device: DeviceParts | undefined;
+  apart: NotBuilt;
   onSelect: (id: string) => void;
+  onPlay: (() => void) | null;
 }) {
   const { data, error, loading, reload } = useLoad(
     nodeId && `${designId} ${nodeId}`,
@@ -427,7 +504,7 @@ function Inspector({
       ]);
       return { ...d, css: s.css };
     },
-    true,
+    { keep: true },
   );
   const assets = useLoad<{
     assets: { kind: string; reference: string; name?: string }[];
@@ -452,6 +529,10 @@ function Inspector({
   const n = data.node;
   const { absoluteBounds, renderBounds, parentRelative, size, rotation, constraints, clipsContent, minSize, maxSize } =
     n.geometry as DesignNode['geometry'] & Record<string, unknown>;
+  // Another way to their names helps only when none of them told.
+  const nameless =
+    n.tokens.some((t) => !t.name) &&
+    !data.sources.some((s) => s.status === 'ok' && /variables|^plugin$/.test(s.source));
   const css = Object.entries(data.css.declarations)
     .map(([k, v]) => `${k}: ${v};`)
     .join('\n');
@@ -477,6 +558,10 @@ function Inspector({
             ))}
           </ul>
         </Section>
+      )}
+      {device && <DeviceOf of={device} nodeId={n.id} whole={n.id === frameId} apart={apart} onSelect={onSelect} />}
+      {behaviour && (
+        <BehaviourOf of={behaviour} nodeId={n.id} whole={n.id === frameId} onSelect={onSelect} onPlay={onPlay} />
       )}
       <Section title="Geometry">
         <Facts
@@ -565,6 +650,14 @@ function Inspector({
               ...Object.fromEntries(n.component.properties.map((p) => [p.name, p.value])),
             }}
           />
+          {n.nodeType === 'INSTANCE' && frameId && n.id !== frameId && (
+            <LinkButton
+              small
+              href={href('links', 'choose', { d: designId, c: figmaKey(n, designId.replace(/[@/].*$/, '')) })}
+            >
+              Link to a component of your project
+            </LinkButton>
+          )}
         </Section>
       )}
       <Section title={`Variables (${n.tokens.length})`} open={n.tokens.length > 0}>
@@ -578,6 +671,14 @@ function Inspector({
             ]),
           )}
         />
+        {nameless && (
+          <p className="field-hint">
+            <Icon name="info" size={13} />
+            <span>
+              <HowToRead what="the names of variables on this plan" />
+            </span>
+          </p>
+        )}
       </Section>
       {n.inferences.length > 0 && (
         <Section title="Inferred, not stated">

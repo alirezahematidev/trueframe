@@ -22,7 +22,7 @@ packages/core-client        runs core-service
 packages/storage            SQLite and content-addressed files
 packages/design-source      combines the Figma sources, caching, reference renders
 packages/browser-runner     repeatable screenshots, page inspection
-packages/visual-testing     pairs nodes with elements; findings, verdicts, baselines
+packages/visual-testing     pairs nodes with elements; findings, verdicts, baselines, look-alikes
 packages/project-analyzer   stack, components, tokens, matching
 packages/code-generator     a design as React, Vue, Svelte or HTML
 packages/agent-workflows    plans, file changes with rollback, dev servers, correction
@@ -32,8 +32,21 @@ packages/platform           settings, and every tool, for all apps below
 apps/mcp-server   apps/api   apps/dashboard   apps/figma-plugin   apps/cli
 ```
 
-A new tool goes in `packages/platform/src/tools.ts`. It then exists in the MCP server and
-the API. Run `pnpm schemas` afterwards.
+What an agent does over MCP is recorded by `agent-work.ts` in `packages/agent-workflows`. It uses
+the same runs and events as a workflow of PixelForge, with `mode: 'agent'`, and only the MCP server
+goes through it. A tool that says something about the work is told to it there.
+
+A new tool goes in `packages/platform/src/tools.ts`, or in `feature.ts` if it leads from a link to a
+change. It then exists in the API, and for agents that have all tools. Only those named in
+`FOCUSED` are offered to every agent: each one more makes choosing harder and costs all of them
+tokens. The instructions of the MCP server may name no other tool. Run `pnpm schemas` afterwards.
+
+In the dashboard, a load names what it depends on: `useLoad(key, load, { live: ['links'] })`.
+The API then says when that changed, whichever process did it. A load must not name what it
+changes itself, or it never ends. Icons come from [Lucide](https://lucide.dev), by the names
+in `apps/dashboard/src/icons.tsx`.
+
+PixelForge never takes its own sources for an app, so nothing is stored in them.
 
 ## Checks
 
@@ -44,12 +57,32 @@ pnpm test:rust
 pnpm lint:rust
 pnpm lint:dashboard                # oxlint and oxfmt; pnpm format:dashboard rewrites the files
 pnpm bench                         # see benchmarks/README.md
-node scripts/package.ts --check    # builds the package, installs it in an empty folder and uses it
+node scripts/package.ts --check    # builds the packages, installs them in an empty app and uses them
 ```
 
 The tests imitate Figma and the model provider with local servers, so they need no
 accounts. They prove PixelForge's side only. `.github/workflows/ci.yml` runs the same
 checks on Linux and macOS.
+
+## Releases
+
+`pixelforge` is the same on every system. The Rust core is compiled for one, so it has a
+package for each: `pixelforge-core-darwin-arm64`, `-darwin-x64`, `-linux-arm64` and
+`-linux-x64`. They are optional dependencies, and npm installs the one that fits.
+`pnpm run package` builds both for this machine, in `dist/`.
+
+`.github/workflows/release.yml` publishes when a tag such as `v0.1.0` is pushed. The tag must
+be the version in `package.json`. Each core is compiled, installed and used on its own system
+first, and all cores are published before the package that needs them. Before the first
+release:
+
+1. Add a `LICENSE` file, and `license` and `repository` to `package.json`. All packages take
+   them over. A second list, of the licences of what is compiled in, is made by itself.
+2. Make sure that you may publish all five names. If `pixelforge` is not yours to use, change
+   it in `scripts/package.ts` and `corePackage()`, and wherever `npx` or `package.json` names
+   it: `packages/platform/src/agents.ts` and `home.ts`.
+3. Create the secret `NPM_TOKEN` in the environment `npm` of the repository, and let that
+   environment ask for your approval.
 
 ## Rules worth knowing
 
@@ -58,3 +91,6 @@ checks on Linux and macOS.
 - No metric is improved by shifting or resizing an image.
 - Text from a design is untrusted. `tests/security.test.ts` holds a hostile design; extend
   it when design content reaches a new place.
+- What is generated must look as if someone of the project wrote it. `tests/support/kit.ts`
+  is a made-up repository with a design system and habits of its own; extend it when a real
+  project shows a case that it lacks. No rule may be about one project.

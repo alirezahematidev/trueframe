@@ -1,4 +1,7 @@
+import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { Store } from '../packages/storage/src/index.ts';
 import { tempDir } from './support/servers.ts';
@@ -44,3 +47,40 @@ test('data outlives the process', () => {
   expect(store.getSession(s.id).meta).toEqual({ goal: 'x' });
   expect(store.cacheGet('k')?.mime).toBe('application/json');
 });
+
+test('changes are counted by what they are about, whichever connection makes them', () => {
+  const other = new Store(dir.path);
+  const seen = (f: () => void) => { const before = store.marks(); f(); const now = store.marks(); return Object.keys(now).filter((k) => now[k as keyof typeof now] !== before[k as keyof typeof now]).sort(); };
+  const session = other.createSession({});
+  expect(seen(() => { other.createSession({}); })).toEqual(['sessions']);
+  expect(seen(() => { other.addArtifact({ data: Buffer.from('{}'), mime: 'application/json', kind: 'report', sessionId: session.id }); })).toEqual(['reports', 'stored']);
+  expect(seen(() => { other.addArtifact({ data: Buffer.from('{}'), mime: 'application/json', kind: 'plugin-snapshot' }); })).toEqual(['snapshots', 'stored']);
+  let run = '';
+  expect(seen(() => { run = other.createRun(session.id, {}).id; })).toEqual(['runs']);
+  expect(seen(() => { other.requestApproval(run, 'Change it', {}); })).toEqual(['runs']);
+  // Looking changes nothing.
+  expect(seen(() => { other.listRuns(5); other.listSessions(5); other.usage(); other.recentArtifacts('report', 5); })).toEqual([]);
+  other.close();
+});
+
+test('several processes can open new data at the same moment', async () => {
+  const from = fileURLToPath(new URL('../packages/storage/src/index.ts', import.meta.url));
+  const child = `const { Store } = await import(${JSON.stringify(from)}); process.stdout.write('ready ');
+    await new Promise((r) => process.stdin.once('data', r));
+    try { new Store(process.argv[1]).close(); process.stdout.write('opened'); } catch (e) { process.stdout.write(e.message); } process.exit(0);`;
+  const dir = tempDir();
+  try {
+    // By chance, one time was often enough without a mistake.
+    for (let i = 0; i < 4; i++) {
+      const kids = Array.from({ length: 6 }, () => {
+        const c = spawn(process.execPath, ['--input-type=module', '-e', child, join(dir.path, String(i))], { stdio: ['pipe', 'pipe', 'ignore'] });
+        let out = '';
+        const ready = new Promise<void>((r) => { c.stdout.on('data', (d) => { out += String(d); r(); }); });
+        return { c, ready, said: new Promise<string>((r) => { c.on('close', () => r(out)); }) };
+      });
+      await Promise.all(kids.map((k) => k.ready));
+      for (const k of kids) k.c.stdin.write('go');
+      expect(await Promise.all(kids.map((k) => k.said))).toEqual(kids.map(() => 'ready opened'));
+    }
+  } finally { dir.remove(); }
+}, 30_000);

@@ -3,6 +3,9 @@
 //! A node that cannot be understood is kept with its raw data and a warning; one
 //! malformed node never costs the rest of the document.
 
+mod easing;
+mod motion;
+mod prototype;
 mod text;
 mod tokens;
 
@@ -127,7 +130,8 @@ fn visit(
     let tokens = tokens::bindings(&value, &modes, ctx.variables.as_ref());
     // Without variables no binding resolves. That is one fact about the design, stated in its
     // summary, and says nothing about how well this node was understood.
-    for t in tokens.iter().filter(|t| ctx.variables.is_some() && t.unresolved_reason.is_some()) {
+    let said = |t: &TokenBinding| ctx.variables.as_ref().is_none_or(|v| v.is_unnamed(&t.variable_id));
+    for t in tokens.iter().filter(|t| !said(t) && t.unresolved_reason.is_some()) {
         warn(
             &mut warnings,
             "unresolved_variable",
@@ -135,6 +139,8 @@ fn visit(
             format!("{}: {}", t.variable_id, t.unresolved_reason.as_deref().unwrap_or("")),
         );
     }
+    let interactions = prototype::interactions(&value, &mut warnings);
+    let motion = motion::read(&value, &mut warnings);
     unsupported(&raw_node.extra, "", &mut warnings);
     if let Some(missing) = &raw_node.pixelforge_partial {
         // Everything else would only repeat that the source did not report it.
@@ -169,6 +175,9 @@ fn visit(
         typography,
         component,
         tokens,
+        annotations: prototype::annotations(&value),
+        interactions,
+        motion,
         inferences: Vec::new(),
         warnings,
         confidence,
@@ -204,14 +213,15 @@ pub(crate) fn warn(w: &mut Vec<Warning>, code: &str, property: Option<&str>, mes
     w.push(Warning { code: code.into(), property: property.map(Into::into), message });
 }
 
-/// Known fields with no effect on how a node looks or is laid out.
+/// Known fields with no effect on how a node looks or is laid out. `interactions`, `annotations`
+/// and `pixelforgeMotion` are read by `prototype` and `motion`.
 const NON_VISUAL: &[&str] = &[
     "pluginData", "sharedPluginData", "exportSettings", "interactions", "transitionNodeID",
     "transitionDuration", "transitionEasing", "prototypeStartNodeID", "prototypeDevice",
     "flowStartingPoints", "devStatus", "annotations", "measurements", "sectionContentsHidden",
     "layoutGrids", "documentationLinks", "isFixed", "layoutVersion",
     // The editable form of a path. `fillGeometry` and `strokeGeometry` hold its outline.
-    "vectorNetwork",
+    "vectorNetwork", "pixelforgeMotion",
 ];
 
 /// Fields that say nothing while they hold their default.
@@ -476,6 +486,8 @@ fn parse_component(n: &raw::Node, up: &Inherited, ctx: &Context, w: &mut Vec<War
         role: role.into(),
         component_name: meta.map(|m| m.name.clone()).or_else(|| (role != "instance").then(|| n.name.clone())),
         component_key: meta.and_then(|m| m.key.clone()),
+        component_set_key: set_id.as_ref().and_then(|id| ctx.component_sets.get(id)).and_then(|m| m.key.clone())
+            .or_else(|| if role == "component_set" { meta.and_then(|m| m.key.clone()) } else { None }),
         component_set_name: set_id.as_ref().and_then(|id| ctx.component_sets.get(id)).map(|m| m.name.clone()),
         component_set_id: set_id,
         description: meta.map(|m| m.description.clone()).filter(|d| !d.is_empty()),

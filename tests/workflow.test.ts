@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
-import { describeRun, DevServers, Workflows, type WorkflowInput } from '../packages/agent-workflows/src/index.ts';
+import { describeRun, DevServers, rollback, Workflows, type WorkflowInput } from '../packages/agent-workflows/src/index.ts';
 import { visualHarness } from './support/harness.ts';
 import { htmlProject } from './support/project.ts';
 import { tempDir } from './support/servers.ts';
@@ -24,6 +24,13 @@ test('from a link to verified code, with a trail of what happened', async () => 
   expect(existsSync(join(dir.path, 'product-card.css'))).toBe(true);
   expect(messages(r.runId).filter((m) => m.startsWith('Stage'))).toEqual(['understand', 'extract', 'analyze', 'plan', 'implement', 'execute', 'validate', 'correct', 'report'].map((s) => `Stage: ${s}`));
   expect(new Set(h.store.listArtifacts(r.sessionId).map((a) => a.kind))).toEqual(new Set(['reference', 'plan', 'checkpoint', 'screenshot', 'heatmap', 'overlay', 'difference', 'report']));
+  // The names that tie elements to the design were only for the comparison.
+  const html = () => readFileSync(join(dir.path, 'product-card.html'), 'utf8');
+  expect(html()).not.toContain('data-pixelforge');
+  expect(r.undo).toHaveLength(2);
+  for (const c of r.undo) rollback(h.store, c, () => {});
+  expect(existsSync(join(dir.path, 'product-card.html'))).toBe(false);
+  await run();
   // The same files again are no conflict; different ones are never overwritten.
   expect(await run()).toMatchObject({ status: 'completed' });
   writeFileSync(join(dir.path, 'product-card.css'), 'mine');
@@ -32,7 +39,7 @@ test('from a link to verified code, with a trail of what happened', async () => 
 }, 60_000);
 
 test('an uncertain change waits for a person, and the run continues afterwards', async () => {
-  await run();
+  await run({ keepMarkers: true });
   const file = join(dir.path, 'product-card.html');
   writeFileSync(file, readFileSync(file, 'utf8').replace('Running shoe', 'Walking boot'));
   const { serveFolder } = await import('../packages/agent-workflows/src/index.ts');

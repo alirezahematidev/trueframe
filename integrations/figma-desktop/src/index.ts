@@ -5,6 +5,10 @@ import { z } from 'zod';
 
 const Content = z.array(z.looseObject({ type: z.string(), text: z.string().optional(), data: z.string().optional(), mimeType: z.string().optional() }));
 
+/** Large frames take a while. */
+const CALL_MS = 30_000;
+const json = (s = ''): unknown => { try { return JSON.parse(s); } catch { return null; } };
+
 /** What this provider cannot see. Passed to the graph so gaps are not read as "none". */
 export const DESKTOP_MISSING = 'fills, strokes, effects, corner radii, layout, typography, components and variables';
 
@@ -77,12 +81,19 @@ export class FigmaDesktopProvider {
     client.onclose = () => { this.#client = undefined; };
     return client;
   }
-  async #call(name: string, args: Record<string, unknown>) {
-    const client = await (this.#client ??= this.#connect());
-    const r = await client.callTool({ name, arguments: args });
+  async #call(name: string, args: Record<string, unknown>, again = true): Promise<{ content: z.infer<typeof Content>; text: string[] }> {
+    const mine = this.#client ??= this.#connect();
+    const client = await mine;
+    let r: Awaited<ReturnType<Client['callTool']>>;
+    try { r = await client.callTool({ name, arguments: args }, undefined, { timeout: CALL_MS }); } catch (e) {
+      // The app was started again, and does not know this connection any more.
+      if (this.#client === mine) this.#client = undefined;
+      if (again && !/timed out/i.test((e as Error).message)) return this.#call(name, args, false);
+      throw new PixelForgeError('figma_desktop_error', `The Figma desktop app did not answer ${name}: ${(e as Error).message.slice(0, 200)}`);
+    }
     const content = Content.parse(r.content);
     const text = content.filter((c) => c.type === 'text').map((c) => c.text ?? '');
-    if (r.isError) throw new PixelForgeError('figma_desktop_error', text.join(' ').slice(0, 300) || `${name} failed`);
+    if (r.isError || /^\[MCP server\]/.test(text[0] ?? '')) throw new PixelForgeError('figma_desktop_error', text.join(' ').slice(0, 300) || `${name} failed`);
     return { content, text };
   }
 
@@ -96,6 +107,28 @@ export class FigmaDesktopProvider {
     const img = content.find((c) => c.type === 'image' && c.data);
     if (!img?.data) throw new PixelForgeError('figma_desktop_error', `No screenshot for ${nodeId}: ${text.join(' ').slice(0, 200)}`, 'Check that the file containing this node is the active tab in Figma.');
     return { data: Buffer.from(img.data, 'base64'), mime: img.mimeType ?? 'image/png' };
+  }
+
+  /** The code Figma writes for a node. Only read for the names in it: of variables, layers and notes. */
+  async getCode(nodeId: string): Promise<string> {
+    const { text } = await this.#call('get_design_context', { nodeId, clientFrameworks: 'react', clientLanguages: 'typescript' });
+    return text[0] ?? '';
+  }
+
+  /** The variables a node uses, by name, with the value they have there. Text styles are in the list too. */
+  async getVariables(nodeId: string): Promise<Record<string, unknown>> {
+    const { text } = await this.#call('get_variable_defs', { nodeId });
+    const r = z.record(z.string(), z.unknown()).safeParse(json(text[0]));
+    if (!r.success) throw new PixelForgeError('figma_desktop_error', `Figma desktop listed no variables for ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
+    return r.data;
+  }
+
+  /** Every layer in a node that has keyframes, as Figma describes them. */
+  async getMotion(nodeId: string): Promise<unknown> {
+    const { text } = await this.#call('get_motion_context', { nodeId, recursive: true, clientFrameworks: 'html' });
+    const r = z.looseObject({ nodes: z.array(z.unknown()) }).safeParse(json(text[0]));
+    if (!r.success) throw new PixelForgeError('figma_desktop_error', `Figma desktop did not describe the animations of ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
+    return r.data;
   }
 
   /** In the shape of a REST `/nodes` response, holding only names, types and boxes. */

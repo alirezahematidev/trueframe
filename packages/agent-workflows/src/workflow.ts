@@ -1,15 +1,19 @@
-import { existsSync, rmdirSync } from 'node:fs';
+import { existsSync, readFileSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GraphClient } from '@pixelforge/core-client';
-import { buildTree, generate, PREVIEW_DIR, type AssetNeed, type Generated, type Styling } from '@pixelforge/code-generator';
+import { designTree, expectedBehaviour, generate, PREVIEW_DIR, withoutMarkers, type AssetNeed, type DesignContext, type Generated, type Styling } from '@pixelforge/code-generator';
 import type { Design, DesignSource } from '@pixelforge/design-source';
-import { findComponents, findTokens, inspectProject, matchTokens, ProjectFiles } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import type { Run, RunStatus, Store } from '@pixelforge/storage';
-import type { Criteria, IterationSummary, VisualTester } from '@pixelforge/visual-testing';
-import { applyChanges, rollback, type Change } from './changes.ts';
-import { correct, Corrector, type CorrectionStep, type CorrectOutput, type Measured, type Unfixed } from './correct.ts';
-import { runScript, type DevServers } from './dev-server.ts';
+import { asLinks, findComponents, findTokens, inspectProject, ProjectFiles, tailwindTheme } from '@pixelforge/project-analyzer';
+import { parseFigmaUrl } from '@pixelforge/figma-rest';
+import { PixelForgeError, type BehaviourCheck } from '@pixelforge/shared-types';
+import type { Deleted, Run, RunStatus, Store } from '@pixelforge/storage';
+import type { Criteria, ImageRule, IterationSummary, VisualTester } from '@pixelforge/visual-testing';
+import { agentView, alive } from './agent-work.ts';
+import { applyChanges, fileSha, rollback, type Change, writtenIn } from './changes.ts';
+import { readErrors, refused, type CheckError } from './check.ts';
+import { correct, Corrector, DraftSources, type CorrectionStep, type CorrectOutput, type Measured, type Unfixed } from './correct.ts';
+import { lastWords, runScript, type DevServers } from './dev-server.ts';
+import { findFormatter, format } from './format.ts';
 import { createPlan } from './plan.ts';
 import { serveFolder } from './static-server.ts';
 
@@ -30,12 +34,18 @@ export interface WorkflowInput {
   rootSelector?: string | undefined;
   browser?: 'chromium' | 'firefox' | 'webkit' | undefined;
   colorScheme?: 'light' | 'dark' | undefined;
+  /** What to open a page as that is not PixelForge's own. */
+  device?: 'phone' | 'desktop' | undefined;
   script?: string | undefined;
   scale?: number | undefined;
   maxIterations?: number | undefined;
   criteria?: Partial<Criteria> | undefined;
+  /** By default a page that PixelForge wrote must show the design's own pictures, and one that exists may show others. */
+  images?: ImageRule | undefined;
   /** Keep the temporary page after the run. */
   keepPreview?: boolean | undefined;
+  /** Keep the `data-pixelforge-node` attributes, which tie elements to the design. Without them the finished code has no trace of PixelForge. */
+  keepMarkers?: boolean | undefined;
   /** Let a configured model propose edits for what cannot be fixed by rule. */
   useModel?: boolean | undefined;
 }
@@ -46,6 +56,10 @@ interface State {
   planArtifact?: string;
   generated?: Omit<Generated, 'files' | 'preview'> & { files: string[]; previewPath: string | null; previewFiles: string[] };
   checkpoint?: string;
+  /** Components of the project that its own type check refused, by the instance they stood for. */
+  without?: string[];
+  /** The names for the comparison were taken out again. */
+  tidied?: string | null;
   previewCheckpoint?: string | null;
   /** Written again when a run is resumed: a run that ends leaves no temporary page behind. */
   previewSource?: Change[];
@@ -55,7 +69,9 @@ interface State {
   steps?: CorrectionStep[];
   unfixed?: Unfixed[];
   stopped?: CorrectOutput['stopped'];
-  check?: { script: string; ok: boolean; inNewFiles: string[] };
+  /** What came of trying the prototype and the animations of the design on the page. */
+  interactions?: { artifact: string; passed: number; failed: number; notImplemented: number; notChecked: number; checks: BehaviourCheck[] } | null;
+  check?: { script: string; ok: boolean; inNewFiles: string[]; errors?: CheckError[] };
 }
 
 export interface WorkflowDeps {
@@ -66,12 +82,13 @@ export interface WorkflowDeps {
   open: (design: string) => Promise<Design>;
   authorize: (project: string) => string;
   allowedHosts: string[];
+  /** Whether programs of the project may be started. Its formatter is one. */
+  mayRun?: (() => boolean) | undefined;
   suggest?: ((o: { run: Run; projectRoot: string; unfixed: Unfixed[]; now: Measured; graph: GraphClient; log: Log }) => Promise<{ key: string; changes: Change[]; note: string }[]>) | undefined;
 }
 export type Log = (kind: 'info' | 'decision' | 'tool' | 'file' | 'warning' | 'error' | 'approval', message: string, data?: Record<string, unknown>) => void;
 
 class Cancelled extends Error {}
-const alive = (pid: number | undefined) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 /** The Figma client already waits and retries; these are worth one more look at this level. */
 const TRANSIENT = new Set(['figma_unreachable', 'core_crashed']);
 
@@ -81,6 +98,8 @@ export class Workflows {
   readonly #active = new Map<string, Promise<void>>();
   #closing = false;
   constructor(d: WorkflowDeps) { this.#d = d; }
+  /** How many run in this process. */
+  get active(): number { return this.#active.size; }
 
   start(input: WorkflowInput): Run {
     const root = this.#d.authorize(input.project);
@@ -94,7 +113,7 @@ export class Workflows {
   /** Continues a run that failed, was interrupted, was cancelled, or has had its questions answered. */
   resume(id: string): Run {
     const { store } = this.#d;
-    let run = store.getRun(id);
+    let run = this.#own(id);
     if (this.#active.has(id)) return run;
     if (run.status === 'completed') throw new PixelForgeError('run_finished', `${id} is already complete`);
     if (run.status === 'running') {
@@ -109,10 +128,31 @@ export class Workflows {
   /** Takes effect between steps. What was written stays, and can be rolled back. */
   cancel(id: string): Run {
     const { store } = this.#d;
-    const run = store.getRun(id);
+    const run = this.#own(id);
     store.requestCancel(id);
-    if (run.status === 'waiting' || run.status === 'failed') { this.#removePreview(id); store.updateRun(id, { status: 'cancelled' }); }
+    if (run.status === 'waiting' || run.status === 'failed') { this.#removePreview(id); this.#tidy(id); store.updateRun(id, { status: 'cancelled' }); }
     return store.getRun(id);
+  }
+  /** An agent leads its own work. It is only followed here. */
+  #own(id: string): Run {
+    const run = this.#d.store.getRun(id);
+    if (run.input['mode'] === 'agent') throw new PixelForgeError('agent_work', 'An agent does this work, so only the agent can stop it or go on with it', 'Tell the agent.');
+    return run;
+  }
+  isActive(run: Run): boolean { return run.input['mode'] !== 'agent' && run.status === 'running' && (this.#active.has(run.id) || alive((run.state as State).owner)); }
+  /** Deletes a run and everything it recorded, after stopping it if it still works. The code it wrote stays as it is, and can no longer be undone. */
+  async remove(id: string, stopWithinMs = 60_000): Promise<Deleted> {
+    const { store } = this.#d;
+    if (this.isActive(store.getRun(id))) {
+      store.requestCancel(id);
+      for (const end = Date.now() + stopWithinMs; this.isActive(store.getRun(id)); await new Promise((r) => setTimeout(r, 100))) {
+        if (Date.now() > end) throw new PixelForgeError('run_active', 'The workflow has not stopped yet', 'It stops at its next safe point. Delete it then.');
+      }
+      await this.#active.get(id);
+    }
+    // Only its record knows what it added to the project for the comparison.
+    if (store.getRun(id).status !== 'completed') { this.#removePreview(id); this.#tidy(id); }
+    return store.deleteRun(id);
   }
   async wait(id: string, timeoutMs = 0): Promise<Run> {
     const p = this.#active.get(id);
@@ -125,7 +165,7 @@ export class Workflows {
 
   /** Two runs editing one project would undo each other's changes. */
   #ensureFree(root: string): void {
-    const other = this.#d.store.listRuns(200).find((r) => r.status === 'running' && r.input['project'] === root && alive((r.state as State).owner));
+    const other = this.#d.store.listRuns(200).find((r) => r.status === 'running' && r.input['mode'] !== 'agent' && r.input['project'] === root && alive((r.state as State).owner));
     if (other) throw new PixelForgeError('project_busy', `${other.id} is already working on this project`, 'Wait for it, or cancel it.');
   }
   #removePreview(id: string): void {
@@ -143,6 +183,36 @@ export class Workflows {
       store.updateRun(id, { state: { ...state, previewCheckpoint: null } });
       log('file', 'Removed the temporary preview page', { files: removed });
     } catch (e) { log('warning', `The temporary preview page could not be removed: ${(e as Error).message}`, { checkpoint: previewCheckpoint }); }
+  }
+  /** Every state in which runs for this design left a file of this project. */
+  #left(root: string, fileKey: string, nodeId: string): Set<string> {
+    const { store, designs } = this.#d;
+    const same = (s: State) => { try { return s.nodeId === nodeId && !!s.designId && designs.get(s.designId).fileKey === fileKey; } catch { return false; } };
+    return new Set(store.listRuns(500).filter((r) => r.input['project'] === root && same(r.state as State)).flatMap((r) => undoOrder(r.state as State)).flatMap((c) => writtenIn(store, c)).map((f) => `${f.path} ${f.sha256}`));
+  }
+  /** What the finished files are to be: without the names that only the comparison needs. */
+  #clean(id: string): { path: string; content: string }[] {
+    const { input, state } = this.#d.store.getRun(id);
+    const { generated, tidied } = state as State;
+    if (!generated || tidied || input['keepMarkers']) return [];
+    return generated.files.flatMap((path) => {
+      const full = join(String(input['project']), path);
+      if (!existsSync(full)) return [];
+      const text = readFileSync(full, 'utf8');
+      const content = withoutMarkers(text);
+      return content === text ? [] : [{ path, content }];
+    });
+  }
+  #tidy(id: string, files = this.#clean(id)): void {
+    const { store } = this.#d;
+    const { input, stage, sessionId } = store.getRun(id);
+    if (!files.length) return;
+    const root = String(input['project']);
+    try {
+      const { checkpoint } = applyChanges(store, root, files.map((f) => ({ ...f, expectedSha256: fileSha(root, f.path) })), sessionId);
+      store.updateRun(id, { state: { ...store.getRun(id).state, tidied: checkpoint } });
+      store.addEvent({ runId: id, stage, kind: 'file', message: 'Took the names for the comparison out of the code', data: { files: files.map((f) => f.path), checkpoint } });
+    } catch (e) { store.addEvent({ runId: id, stage, kind: 'warning', message: `The data-pixelforge-node attributes are still in the code: ${(e as Error).message}`, data: {} }); }
   }
   #launch(id: string): void {
     this.#d.store.updateRun(id, { state: { ...this.#d.store.getRun(id).state, owner: process.pid } });
@@ -174,13 +244,23 @@ export class Workflows {
         }
       }
     };
-    let stopServer: (() => Promise<void>) | null = null;
+    let server: { stop: () => Promise<void> } | null = null as { stop: () => Promise<void> } | null;
+    const stopServer = async () => { const s = server; server = null; await s?.stop(); };
     const undoInFlight = () => {
       if (!state.inFlight) return;
       log('warning', 'Undoing a correction that was never judged', { checkpoint: state.inFlight });
       rollback(store, state.inFlight, (r) => { this.#d.authorize(r); });
       save({ inFlight: null });
     };
+    /** A run that ended early took the names out of its code. To go on, it needs them. */
+    const restoreNames = () => {
+      if (!state.tidied) return;
+      try { rollback(store, state.tidied, (r) => { this.#d.authorize(r); }); save({ tidied: null }); } catch (e) {
+        log('warning', `The code was edited since, so elements are found by their text and place: ${(e as Error).message}`);
+        unnamed = true;
+      }
+    };
+    let unnamed = false;
     const removePreview = () => { this.#removePreview(id); state = store.getRun(id).state as State; };
     const addPreview = (files: Change[]) => {
       // One left by a run that was killed, or that waits for answers and writes its own again.
@@ -199,20 +279,27 @@ export class Workflows {
       if (from > 0) log('info', `Resuming at ${stage}`);
       this.#d.authorize(root);
       undoInFlight();
+      restoreNames();
 
       // ---- understand, extract, analyze: read-only, so they simply run again after an interruption ----
       if (todo('understand')) { enter('understand'); log('decision', input.mode === 'existing' ? 'Validate and correct the page that exists' : 'Generate a new component, then validate and correct it'); }
       if (todo('extract')) enter('extract');
       const design = await retry('Reading the design', () => (state.designId ? this.#d.open(state.designId) : this.#d.open(input.design)));
-      const nodeId = state.nodeId ?? input.nodeId ?? design.nodeId;
-      if (!nodeId) throw new PixelForgeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link, or pass a nodeId.');
+      const asked = state.nodeId ?? input.nodeId ?? design.nodeId;
+      if (!asked) throw new PixelForgeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link, or pass a nodeId.');
+      // Decided once: what was built stays what is compared.
+      const screen = state.nodeId ? null : await designs.screen(design.id, asked);
+      const nodeId = screen?.id ?? asked;
       save({ designId: design.id, nodeId });
+      if (screen?.mockup) log('decision', `Only the screen "${screen.name}" is built, not the device around it: ${screen.mockup.why}`, { nodeId, around: screen.mockup.nodeId, confidence: screen.mockup.confidence });
       const graph = await designs.graph(design.id);
-      const files = new ProjectFiles(root);
+      // What this run wrote is not a part of the project that it can learn from.
+      const files = new ProjectFiles(root, undefined, [...(state.generated?.files ?? []), ...(state.generated?.previewFiles ?? [])]);
       const profile = inspectProject(files);
       const components = findComponents(files).components;
       const projectTokens = findTokens(files);
-      const mappings = store.getMappings(root);
+      const links = asLinks(store.getMappings(root));
+      const linked = (ids: string[]) => designs.linked(design.id, ids);
       if (todo('extract')) {
         // The render is fetched now, in parallel, so that a design Figma cannot render fails before any code is written.
         const [frame, reference] = await Promise.all([graph.node(nodeId), retry('Rendering the design', () => designs.reference(design.id, nodeId, { scale: input.scale ?? 1, sessionId: session }))]);
@@ -226,7 +313,7 @@ export class Workflows {
       }
       if (todo('plan')) {
         enter('plan');
-        const plan = await createPlan({ design, graph, nodeId, profile, components, tokens: projectTokens, mappings });
+        const plan = await createPlan({ design, graph, nodeId, files, profile, components, tokens: projectTokens, links, linked });
         const a = store.addArtifact({ data: Buffer.from(JSON.stringify(plan)), mime: 'application/json', kind: 'plan', sessionId: session });
         save({ planArtifact: a.id });
         for (const c of plan.components) log('decision', `${c.figmaComponent}: ${c.decision}`, { candidates: c.candidates.map((x) => x.component) });
@@ -234,24 +321,46 @@ export class Workflows {
       }
 
       // ---- implement ----
+      const manager = profile.packageManager?.value ?? 'npm';
+      const mayRun = this.#d.mayRun?.() ?? false;
+      const formatter = mayRun ? findFormatter(files, profile.appRoot) : null;
+      const formatted = async <T extends { path: string; content: string }>(list: T[]): Promise<T[]> => {
+        if (!formatter || !list.length) return list;
+        const r = await format(formatter, root, list);
+        if (r.problem) log('warning', `${formatter.name} could not format the new code: ${r.problem}`);
+        return r.files;
+      };
+      const context = async (): Promise<DesignContext> => ({
+        graph, nodeId, files, profile, components, tokens: projectTokens, tokenReport: await graph.tokens(nodeId), fileKey: design.fileKey, links, without: new Set(state.without), linked,
+      });
+      /** Writes the component, or writes it again without what the project refused. */
+      const implement = async (): Promise<Generated> => {
+        const again = !!state.generated;
+        if (again) rollback(store, state.checkpoint!, (r) => { this.#d.authorize(r); });
+        const g = await generate({ ...(await context()), exportAssets: (needs) => this.#assets(design.id, needs, session, log), name: input.name, directory: input.directory, styling: input.styling });
+        if (!again) for (const d of g.decisions) log('decision', `${d.choice}: ${d.reason}`, { nodeId: d.nodeId, confidence: d.confidence });
+        for (const n of g.notes) if (!again || !state.generated!.notes.includes(n)) log('warning', n);
+        const { files: raw, preview, ...rest } = g;
+        const written = await formatted(raw);
+        const r = await (async () => {
+          try {
+            // What an earlier run for this design left, and nobody has touched since, may be written again.
+            const left = this.#left(root, design.fileKey, nodeId);
+            const own = (path: string) => { const now = existsSync(join(root, path)) ? fileSha(root, path) : null; return now && left.has(`${path} ${now}`) ? { expectedSha256: now } : {}; };
+            return applyChanges(store, root, [...written.map((f) => ({ ...f, ...own(f.path) })), ...g.assets.map((a) => ({ path: a.path, artifact: a.artifactId, ...own(a.path) }))], session);
+          } catch (e) {
+            if (e instanceof PixelForgeError && e.code === 'file_exists') throw new PixelForgeError(e.code, e.message, 'Nothing was overwritten. Start again with another name or directory.');
+            throw e;
+          }
+        })();
+        save({ checkpoint: r.checkpoint, generated: { ...rest, files: written.map((f) => f.path), previewPath: preview?.path ?? null, previewFiles: preview?.files.map((f) => f.path) ?? [] } });
+        log('file', `Wrote ${r.files.length} files${formatter ? `, formatted with ${formatter.name}` : ''}`, { files: r.files.map((f) => f.path), checkpoint: r.checkpoint });
+        return g;
+      };
       if (todo('implement') && input.mode !== 'existing') {
         enter('implement');
         if (!state.generated) {
-          const g = await generate({
-            graph, nodeId, files, profile, components, tokens: projectTokens, tokenReport: await graph.tokens(nodeId), mappings, exportAssets: (needs) => this.#assets(design.id, needs, session, log),
-            name: input.name, directory: input.directory, styling: input.styling,
-          });
-          for (const d of g.decisions) log('decision', `${d.choice}: ${d.reason}`, { nodeId: d.nodeId, confidence: d.confidence });
-          for (const n of g.notes) log('warning', n);
-          const { files: written, preview, ...rest } = g;
-          const r = (() => {
-            try { return applyChanges(store, root, [...written, ...g.assets.map((a) => ({ path: a.path, artifact: a.artifactId }))], session); } catch (e) {
-              if (e instanceof PixelForgeError && e.code === 'file_exists') throw new PixelForgeError(e.code, e.message, 'Nothing was overwritten. Start again with another name or directory.');
-              throw e;
-            }
-          })();
-          save({ checkpoint: r.checkpoint, generated: { ...rest, files: written.map((f) => f.path), previewPath: preview?.path ?? null, previewFiles: preview?.files.map((f) => f.path) ?? [] } });
-          log('file', `Wrote ${r.files.length} files`, { files: r.files.map((f) => f.path), checkpoint: r.checkpoint });
+          const { preview } = await implement();
           if (preview?.files.length && !input.url) addPreview(preview.files);
         }
       }
@@ -260,34 +369,70 @@ export class Workflows {
       let pageUrl = input.url ?? '';
       if (stage !== 'report') {
         if (todo('execute')) enter('execute');
-        if (!input.url) {
+        const script = ['typecheck', 'type-check', 'check-types'].find((s) => s in profile.scripts);
+        /** The project's own check has the last word on whether a component was used rightly. */
+        const typeCheck = async () => {
+          if (!script || input.mode === 'existing' || (state.check && !todo('execute'))) return;
+          // Corrections lie on top of what was written, so it is not written again under them.
+          const corrected = (state.steps ?? []).some((x) => x.outcome === 'kept');
+          for (let i = 1; ; i++) {
+            const r = await runScript({ projectRoot: root, script, scripts: profile.scripts, packageManager: manager });
+            const errors = r.ok ? [] : readErrors(r.output, state.generated?.files ?? []);
+            save({ check: { script, ok: r.ok, inNewFiles: [...new Set(errors.map((e) => e.file))], errors } });
+            if (r.ok) { log('tool', `"${script}" passed`); return; }
+            if (!errors.length) { log('warning', `"${script}" failed, but not in the new files`, { output: lastWords(r.output, 30) }); return; }
+            const blamed = [...refused(new DraftSources(root, state.generated!.files), errors, state.generated!.reused)].filter((x) => !state.without?.includes(x));
+            log(blamed.length && !corrected && i < 4 ? 'warning' : 'error', `"${script}" found ${errors.length === 1 ? 'an error' : `${errors.length} errors`} in the new code: ${errors.slice(0, 3).map((e) => `${e.file}:${e.line} ${e.message}`).join('; ')}`, { errors });
+            if (!blamed.length || corrected || i >= 4 || stopRequested()) return;
+            const names = state.generated!.reused.filter((x) => blamed.includes(x.nodeId)).map((x) => x.component);
+            log('decision', `Writing it again without ${[...new Set(names)].join(', ')} where the check refused ${names.length === 1 ? 'it' : 'them'}`, { nodes: blamed });
+            save({ without: [...(state.without ?? []), ...blamed] });
+            await implement();
+          }
+        };
+        const start = async () => {
+          if (input.url) return;
           const path = state.generated?.previewPath;
           if (path == null) throw new PixelForgeError('no_preview', 'This project has no page that shows the new component', 'Add it to a page, then resume or start a run with mode "existing" and that url.');
           if (state.previewSource && !state.previewCheckpoint) addPreview(state.previewSource);
           if (state.generated!.previewFiles.some((f) => !existsSync(join(root, f)))) throw new PixelForgeError('preview_missing', 'The temporary preview page is gone, so the component cannot be shown', 'Start a run with mode "existing" and the url of a page that shows it.');
-          const served = await this.#serve(root, profile.framework?.name === 'HTML', profile.scripts, profile.packageManager?.value ?? 'npm', input.script, log);
-          stopServer = served.stop;
+          const served = await this.#serve(root, profile.framework?.name === 'HTML', profile.scripts, manager, input.script, log);
+          server = served;
           pageUrl = new URL(path, served.url).href;
-        }
+        };
+        // Neither needs the other. Both are over before anything else happens, whichever fails.
+        const [, checked] = await Promise.allSettled([start(), typeCheck()]).then(([a, b]) => { if (a.status === 'rejected') throw a.reason; return [a, b]; });
+        if (checked?.status === 'rejected') throw checked.reason;
+        if (!input.url) await this.#ready(pageUrl, log);
         log('tool', `Page: ${pageUrl}`);
-        const check = ['typecheck', 'type-check', 'check-types'].find((s) => s in profile.scripts);
-        if (check && input.mode !== 'existing') {
-          const r = await runScript({ projectRoot: root, script: check, scripts: profile.scripts, packageManager: profile.packageManager?.value ?? 'npm' });
-          const mine = (state.generated?.files ?? []).filter((f) => r.output.includes(f));
-          log(r.ok ? 'tool' : mine.length ? 'error' : 'warning', r.ok ? `"${check}" passed` : `"${check}" failed${mine.length ? ` in ${mine.join(', ')}` : ', but not in the new files'}`, r.ok ? {} : { output: r.output.slice(-3000) });
-          save({ check: { script: check, ok: r.ok, inNewFiles: mine } });
-        }
       }
 
       // ---- validate ----
-      const rootSelector = input.rootSelector ?? (input.mode === 'existing' ? undefined : state.generated?.rootSelector);
+      const rootSelector = input.rootSelector ?? (input.mode === 'existing' || unnamed ? undefined : state.generated?.rootSelector);
       const measure = async (against?: IterationSummary): Promise<Measured> => {
         const r = await retry('Comparing', () => tester.compareFrame({
-          designId: design.id, nodeId, scale: input.scale ?? 1, sessionId: session, capture: { url: pageUrl, rootSelector, browser: input.browser, colorScheme: input.colorScheme, allowedHosts: this.#d.allowedHosts },
-          ...(input.criteria ? { criteria: input.criteria } : {}), against,
+          designId: design.id, nodeId, scale: input.scale ?? 1, sessionId: session, capture: { url: pageUrl, rootSelector, browser: input.browser, colorScheme: input.colorScheme, device: input.device, allowedHosts: this.#d.allowedHosts },
+          ...(input.criteria ? { criteria: input.criteria } : {}), images: input.images ?? (input.mode === 'existing' ? 'placeholder' : 'exact'), against,
         }));
         save({ lastReport: r.reportArtifact.id });
         return { report: r.report, reportId: r.reportArtifact.id, summary: r.summary };
+      };
+      /** Whether what the prototype says also happens. It is no part of the verdict, which is about looks. */
+      const tryInteractions = async () => {
+        const own = input.mode !== 'existing' && !input.url;
+        try {
+          const behaviour = input.mode === 'existing' || !state.generated ? await expectedBehaviour(await context()) : state.generated.behaviour ?? [];
+          if (!behaviour.length) { save({ interactions: null }); return; }
+          const { report: r, artifact } = await tester.checkInteractions({
+            designId: design.id, nodeId, behaviour, own, clicks: own, sessionId: session, capture: { url: pageUrl, rootSelector, browser: input.browser, colorScheme: input.colorScheme, device: input.device, allowedHosts: this.#d.allowedHosts },
+          });
+          save({ interactions: { artifact: artifact.id, passed: r.passed, failed: r.failed, notImplemented: r.notImplemented, notChecked: r.notChecked, checks: r.checks } });
+          log('tool', `Tried ${r.passed + r.failed} of ${r.checks.length} interactions and animations: ${r.failed ? `${r.failed} did not do what the prototype says` : 'all did what the prototype says'}`, { passed: r.passed, failed: r.failed, notImplemented: r.notImplemented, notChecked: r.notChecked, report: artifact.id });
+          for (const c of r.checks) if (c.status !== 'pass') log('warning', `"${c.name}", ${c.trigger === 'animation' ? 'its animation' : `on ${c.trigger.replace('_', ' ')}`}: ${c.detail}`, { nodeId: c.nodeId, status: c.status, ...(c.differences.length ? { differences: c.differences } : {}) });
+        } catch (e) {
+          if (!(e instanceof PixelForgeError)) throw e;
+          log('warning', `The interactions could not be tried: ${e.message}`, { code: e.code, hint: e.hint });
+        }
       };
       if (stage !== 'report') {
         if (todo('validate')) enter('validate');
@@ -298,16 +443,14 @@ export class Workflows {
 
         // ---- correct ----
         enter('correct');
-        const matched = matchTokens(await graph.tokens(nodeId), projectTokens).filter((t) => t.status === 'matched' && t.token?.name.startsWith('--') && t.token.value);
-        const canonical = await buildTree({
-          graph, rootId: nodeId, assets: new Map(), tokens: new Map(matched.map((t) => [t.figma.id, { variable: t.token!.name, value: t.token!.value! }])), documentDirection: profile.direction?.value,
-          reuse: new Map((state.generated?.reused ?? []).map((r) => [r.nodeId, { name: r.component, file: r.file, props: r.props, content: null }])),
-        });
+        // A page that existed before is compared with the design itself. Which components drew it is not known.
+        const canonical = await designTree(input.mode === 'existing' ? { ...(await context()), components: [], links: new Map() } : await context());
+        const theme = state.generated ? (state.generated.styling === 'tailwind' ? tailwindTheme(files, profile, projectTokens) : null) : tailwindTheme(files, profile, projectTokens);
         const decided = store.listApprovals({ runId: id });
         const keysOf = (s: string[]) => new Set(decided.filter((a) => s.includes(a.status)).map((a) => String(a.detail['key'])));
         const before = state.steps ?? [];
         const out = await correct({
-          store, projectRoot: root, sessionId: session, prefer: state.generated?.files, corrector: new Corrector(canonical.root), start: first, compare: measure, maxIterations: Math.max(0, (input.maxIterations ?? 12) - before.length),
+          store, projectRoot: root, sessionId: session, prefer: state.generated?.files, corrector: new Corrector(canonical.root, theme), start: first, compare: measure, maxIterations: Math.max(0, (input.maxIterations ?? 12) - before.length),
           approved: keysOf(['approved', 'applied']), declined: keysOf(['rejected']), cancelled: stopRequested,
           onAttempt: (keys) => log('tool', `Correcting ${keys.length} finding(s)`, { findings: keys }),
           onWrite: (checkpoint) => save({ inFlight: checkpoint }),
@@ -340,12 +483,15 @@ export class Workflows {
           log('info', 'Waiting for decisions; resume the run afterwards');
           return;
         }
+        await tryInteractions();
         enter('report');
       }
 
       // ---- report ----
-      if (stopServer) { await stopServer(); stopServer = null; }
+      await stopServer();
       removePreview();
+      this.#tidy(id, await formatted(this.#clean(id)));
+      state = store.getRun(id).state as State;
       const last = store.listIterations(session).find((i) => i.reportArtifact === state.lastReport);
       log('info', `Finished: ${String(last?.summary['verdict'] ?? 'not verified')}`, { report: state.lastReport, stopped: state.stopped, unfixed: state.unfixed?.length ?? 0 });
       store.updateRun(id, { status: 'completed' });
@@ -363,13 +509,31 @@ export class Workflows {
         log('error', message, e instanceof PixelForgeError ? { code: e.code, hint: e.hint } : {});
         if (!(e instanceof PixelForgeError)) console.error(e);
       }
-      await stopServer?.();
-      stopServer = null;
+      await stopServer();
       removePreview();
+      this.#tidy(id);
       store.updateRun(id, { status, error: message });
     } finally {
-      await stopServer?.();
+      await stopServer();
     }
+  }
+
+  /** Waits until the server knows the new page. One that was running before may need a moment to see it, and has to build it. */
+  async #ready(url: string, log: Log): Promise<void> {
+    const begun = Date.now();
+    let [status, body] = [0, ''];
+    for (let failed = 0; Date.now() - begun < 60_000; await new Promise((r) => setTimeout(r, 500))) {
+      try { const r = await fetch(url, { signal: AbortSignal.timeout(45_000) }); [status, body] = [r.status, await r.text()]; } catch { status = 0; }
+      if (status > 0 && status < 400) return;
+      if (status >= 400) failed ||= Date.now();
+      // Long enough for a watcher to notice a file, and for a page to be built a second time.
+      if (failed && Date.now() - failed > 8000) break;
+    }
+    if (!status) { log('warning', 'The new page did not answer in time; trying to open it anyway'); return; }
+    const said = /"err":\{[^{}]*?"message":"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
+    const reason = said ? (JSON.parse(`"${said}"`) as string).replace(/\u001b\[[0-9;]*m/g, '').split('\n').slice(0, 4).join(' ').slice(0, 500) : null;
+    if (status === 404) throw new PixelForgeError('preview_not_served', `The project does not serve the page that shows the new component: ${url} answers HTTP 404`, 'The server may show another copy of the project, or its routing hides new pages. Restart it, or start a run with the url of a page that shows the component.');
+    throw new PixelForgeError('preview_broken', `The page that shows the new component answers HTTP ${status}${reason ? `: ${reason}` : ''}`, 'The new files were kept. Open the page to see the whole error, then resume.');
   }
 
   async #assets(designId: string, needs: AssetNeed[], session: string, log: Log) {
@@ -394,17 +558,31 @@ export class Workflows {
   }
 }
 
+/** What takes a run's changes back, the last one first: each lies on top of the one before. */
+const undoOrder = (s: State): string[] => [s.tidied, ...(s.steps ?? []).filter((x) => x.outcome === 'kept').map((x) => x.checkpoint).reverse(), s.checkpoint].filter((x): x is string => !!x);
+
 /** Everything about a run that someone needs in order to follow or judge it. */
+export type RunView = ReturnType<typeof describeRun>;
+/** What a run was made from, as far as it is known. */
+export function designOf(run: Run): { fileKey: string; /** The node it built. */ nodeId: string | null; /** The node its design was opened at. */ designNodeId: string | null } | null {
+  const { designId, nodeId } = run.state as State;
+  const from = designId ?? String(run.input['design'] ?? '');
+  const m = /^([0-9A-Za-z]+)@[^/]+\/(.+)$/.exec(from);
+  if (m) { const at = m[2] === 'file' ? null : m[2]!; return { fileKey: m[1]!, nodeId: nodeId ?? (run.input['nodeId'] as string | undefined) ?? at, designNodeId: at }; }
+  try { const t = parseFigmaUrl(from); return { fileKey: t.fileKey, nodeId: nodeId ?? t.nodeId, designNodeId: t.nodeId }; } catch { return null; }
+}
 export function describeRun(store: Store, id: string) {
   const run = store.getRun(id);
   const { owner, steps, unfixed, generated, ...state } = run.state as State;
+  const agent = agentView(run);
   const last = state.lastReport ? store.listIterations(run.sessionId).find((i) => i.reportArtifact === state.lastReport) : undefined;
   return {
-    runId: run.id, sessionId: run.sessionId, status: run.status, stage: run.stage, error: run.error, interrupted: run.status === 'running' && !alive(owner), createdAt: run.createdAt, updatedAt: run.updatedAt, input: run.input,
+    runId: run.id, sessionId: run.sessionId, status: run.status, stage: run.stage, error: run.error, /** What an agent did, if it is the work of one. */ agent, interrupted: !agent && run.status === 'running' && !alive(owner), createdAt: run.createdAt, updatedAt: run.updatedAt, input: run.input,
     verdict: last?.summary['verdict'] ?? null, visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: state.lastReport ?? null, stopped: state.stopped ?? null,
-    designId: state.designId ?? null, component: generated && { name: generated.component, file: generated.componentFile, files: [...generated.files, ...generated.assets.map((a) => a.path)], reused: generated.reused, decisions: generated.decisions, notes: generated.notes },
-    projectCheck: state.check ?? null, checkpoint: state.checkpoint ?? null, planArtifact: state.planArtifact ?? null, corrections: steps ?? [],
-    unfixed: (unfixed ?? []).map((u) => ({ key: u.key, reason: u.reason, severity: u.finding.severity, suggestion: u.finding.suggestion })),
+    designId: state.designId ?? null, component: generated && { name: generated.component, file: generated.componentFile, files: [...generated.files, ...generated.assets.map((a) => a.path)], reused: generated.reused, decisions: generated.decisions, notes: generated.notes, behaviour: generated.behaviour ?? [] },
+    interactions: state.interactions ?? null,
+    projectCheck: state.check ?? null, checkpoint: state.checkpoint ?? null, undo: generated && generated.files.every((f) => !existsSync(join(String(run.input['project']), f))) ? [] : undoOrder(run.state as State), planArtifact: state.planArtifact ?? null, corrections: steps ?? [],
+    unfixed: (unfixed ?? []).map((u) => ({ key: u.key, nodeId: u.finding.nodeId, name: u.finding.nodeName, reason: u.reason, severity: u.finding.severity, suggestion: u.finding.suggestion })),
     approvals: store.listApprovals({ runId: id }),
   };
 }

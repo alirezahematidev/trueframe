@@ -20,6 +20,7 @@ const look = {
   sizes: z.array(size).min(1).max(10).optional().describe('Window sizes, such as "1280x800"'),
   colorScheme: z.enum(['light', 'dark']).optional(),
   maxVisibleDifferencePercent: z.number().min(0).max(100).optional().describe('How much may visibly differ from the baseline. Default: 0.'),
+  mask: z.array(z.string().min(1)).max(50).optional().describe('CSS selectors of what differs on each visit, such as pictures from a CMS. They are covered with a flat colour, so only their place and size are compared.'),
 };
 export const PageTests = z.strictObject({
   $schema: z.string().optional(),
@@ -34,6 +35,7 @@ export const PageTests = z.strictObject({
     rootSelector: z.string().min(1).optional().describe('Test this element instead of the whole window'),
     waitForSelector: z.string().min(1).optional(),
     scrollY: z.number().int().min(0).optional(),
+    device: z.enum(['phone', 'desktop']).optional().describe('"phone": open it as a phone would, for apps that send phones another page'),
     ...look,
   })).min(1).max(200),
 }).refine((c) => new Set(c.pages.map((p) => p.name.toLowerCase())).size === c.pages.length, { message: 'Two pages have the same name', path: ['pages'] });
@@ -115,8 +117,8 @@ export async function runPageTests(o: { project: string; only?: string[] | undef
       const result: PageTestResult = { name: page.name, size, status: 'error', message: null, baseline: null, visibleDifferencePercent: null, limit, stable: true, warnings: [] };
       try {
         const { capture, artifact } = await tester.capture({
-          url: new URL(page.path, base).href, width: Number(w), height: Number(h), deviceScaleFactor: config.scale, browser: config.browser, colorScheme: page.colorScheme ?? config.colorScheme ?? 'light',
-          rootSelector: page.rootSelector, waitForSelector: page.waitForSelector, scrollY: page.scrollY ?? 0, allowedHosts: o.allowedHosts ?? [],
+          url: new URL(page.path, base).href, width: Number(w), height: Number(h), deviceScaleFactor: config.scale, browser: config.browser, colorScheme: page.colorScheme ?? config.colorScheme ?? 'light', device: page.device,
+          rootSelector: page.rootSelector, waitForSelector: page.waitForSelector, scrollY: page.scrollY ?? 0, mask: [...(config.mask ?? []), ...(page.mask ?? [])], allowedHosts: o.allowedHosts ?? [],
         });
         copyFileSync(artifact.path, join(out, 'actual.png'));
         Object.assign(result, { stable: capture.stable, warnings: capture.warnings, baseline: `${VisualTester.environmentKey(capture.environment).replaceAll('/', '-')}.png` });

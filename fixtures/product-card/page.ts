@@ -8,10 +8,12 @@ export interface PageOptions {
   extra?: string;
   omitDescription?: boolean;
   boldFont?: string;
+  /** Markup inside the picture's box. */
+  picture?: string;
 }
 
 /** The product card, built the way its design says. */
-export function page({ tagged = false, css = '', title = 'Running shoe', extra = '', omitDescription = false, boldFont = 'inter-latin-700-normal' }: PageOptions = {}): string {
+export function page({ tagged = false, css = '', title = 'Running shoe', extra = '', omitDescription = false, boldFont = 'inter-latin-700-normal', picture = '' }: PageOptions = {}): string {
   const id = (v: string) => (tagged ? ` data-pixelforge-node="${v}"` : '');
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Card</title><style>
 @font-face { font-family: Inter; font-weight: 400; src: url(/fonts/inter-latin-400-normal.woff2); }
@@ -26,6 +28,6 @@ button { all: unset; box-sizing: border-box; display: flex; align-items: center;
 button span { flex: 1; text-align: center; font-size: 16px; line-height: 24px; font-weight: 700; color: #fff; }
 .badge { position: absolute; left: 260px; top: 36px; width: 64px; height: 24px; border-radius: 12px; background: #DC2626; }
 ${css}</style>
-<div class="card"${id('10:1')}><div class="pic"${id('10:2')}></div><h2${id('10:3')}>${title}</h2>${omitDescription ? '' : `<p${id('10:4')}>Light, quick and made to last</p>`}
+<div class="card"${id('10:1')}><div class="pic"${id('10:2')}>${picture}</div><h2${id('10:3')}>${title}</h2>${omitDescription ? '' : `<p${id('10:4')}>Light, quick and made to last</p>`}
 <button${id('10:5')}><span${id('I10:5;20:2')}>Add to cart</span></button><div class="badge"${id('10:7')}></div>${extra}</div></html>`;
 }

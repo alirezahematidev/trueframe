@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import type { Change, Topic } from '@pixelforge/api';
+import type { Page as Paged } from '@pixelforge/shared-types';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { signal } from './overlay.tsx';
 
@@ -27,6 +29,23 @@ export const post = <T>(path: string, body: unknown = {}) => request<T>('POST', 
 export const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body);
 /** The same tools that agents use over MCP. */
 export const tool = <T>(name: string, args: unknown) => post<T>(`/api/tool/${name}`, args);
+/** Reads every page of a list, up to a size a browser can still show. */
+export async function all<T>(
+  name: string,
+  args: object,
+  max = 4000,
+): Promise<{ items: T[]; total: number; first: Record<string, unknown> }> {
+  const items: T[] = [];
+  let first: Record<string, unknown> | undefined;
+  for (let offset: number | null = 0; offset !== null && items.length < max;) {
+    // Each page says where the next one starts.
+    const r: Paged<T> = await tool<Paged<T>>(name, { ...args, offset, limit: 200 });
+    first ??= r as unknown as Record<string, unknown>;
+    items.push(...r.items);
+    offset = r.nextOffset;
+  }
+  return { items, total: Number(first?.['total'] ?? items.length), first: first ?? {} };
+}
 export const artifactUrl = (id: string) => `/api/artifact/${id}`;
 
 /** The link PixelForge prints holds a one-time key. It is exchanged for a cookie and removed from the address bar. */
@@ -55,37 +74,62 @@ export interface Loaded<T> {
   data: T | undefined;
   error: ApiError | undefined;
   loading: boolean;
+  /** Shows what belonged to another key, until its own has come. */
+  stale: boolean;
   reload: () => void;
 }
-/** Loads again when `key` changes. `null` loads nothing. With `keep`, the old data stays until the new has come, instead of a gap. */
-export function useLoad<T>(key: string | null, load: () => Promise<T>, keep = false): Loaded<T> {
+/** Loads again when `key` changes, and when something in `live` does. `null` loads nothing. With `keep`, the old data stays
+ * until the new has come, instead of a gap. A load must not list in `live` what it changes itself. */
+export function useLoad<T>(
+  key: string | null,
+  load: () => Promise<T>,
+  { keep = false, live = [] }: { keep?: boolean; live?: readonly Topic[] } = {},
+): Loaded<T> {
   const [state, set] = useState<{ key: string | null; tick: number; data?: T; error?: ApiError }>({
     key: null,
     tick: -1,
   });
   const [tick, bump] = useState(0);
   const run = useEffectEvent(load);
+  // While one load runs, any number of changes ask for one more.
+  const wait = useRef({ running: false, again: false });
+  const reload = useCallback(() => bump((n) => n + 1), []);
   useEffect(() => {
     if (key === null) return;
-    let live = true;
+    let current = true;
+    const w = wait.current;
+    w.running = true;
+    w.again = false;
+    const end = () => {
+      w.running = false;
+      if (w.again) reload();
+    };
     run().then(
       (data) => {
-        if (live) set({ key, tick, data });
+        if (!current) return;
+        set({ key, tick, data });
+        end();
       },
       (error: ApiError) => {
-        if (live) set((s) => ({ ...(s.key === key || keep ? s : {}), key, tick, error }));
+        if (!current) return;
+        set((s) => ({ ...(s.key === key || keep ? s : {}), key, tick, error }));
+        end();
       },
     );
     return () => {
-      live = false;
+      current = false;
     };
-  }, [key, tick, keep]);
-  const reload = useCallback(() => bump((n) => n + 1), []);
+  }, [key, tick, keep, reload]);
+  useLive(live, () => {
+    if (wait.current.running) wait.current.again = true;
+    else reload();
+  });
   const known = key !== null && (state.key === key || keep);
   return {
     data: known ? state.data : undefined,
     error: known ? state.error : undefined,
     loading: key !== null && (state.key !== key || state.tick !== tick),
+    stale: known && state.key !== key,
     reload,
   };
 }
@@ -120,6 +164,7 @@ export interface RunEvent {
 export const connection = signal<'on' | 'off' | 'out'>('on');
 type Listener = (e: RunEvent[]) => void;
 const listeners = new Set<Listener>();
+const watchers = new Set<(c: Change | null) => void>();
 /** One connection for the whole page: a browser allows only six to one address, over all its tabs. */
 export function listen(): () => void {
   let es: EventSource | undefined;
@@ -138,11 +183,16 @@ export function listen(): () => void {
       if (connection.get() !== 'on') {
         connection.set('on');
         flush();
+        for (const f of watchers) f(null);
       }
     });
     es.addEventListener('message', (m: MessageEvent<string>) => {
       batch.push(JSON.parse(m.data) as RunEvent);
       timer ??= window.setTimeout(flush, 250);
+    });
+    es.addEventListener('change', (m: MessageEvent<string>) => {
+      const c = JSON.parse(m.data) as Change;
+      for (const f of watchers) f(c);
     });
     es.addEventListener('error', () => {
       es?.close();
@@ -183,6 +233,21 @@ export function useEvents(onEvents: Listener, run?: string): void {
   }, [run]);
 }
 
+/** Calls back when something of this changed, whoever did it: this page, an agent, an editor. `null`: anything may have,
+ * because the connection was away. */
+export function useLive(topics: readonly Topic[], onChange: (c: Change | null) => void): void {
+  const call = useEffectEvent((c: Change | null) => {
+    if (topics.length && (!c || c.topics.some((t) => topics.includes(t)))) onChange(c);
+  });
+  useEffect(() => {
+    const f = (c: Change | null) => call(c);
+    watchers.add(f);
+    return () => {
+      watchers.delete(f);
+    };
+  }, []);
+}
+
 export interface Route {
   page: string;
   id: string | null;
@@ -198,19 +263,21 @@ const parse = (): Route => {
   };
 };
 /** Set while a page holds something unsaved. Asked before another page is shown. */
-let guard: { page: string; leave: () => Promise<boolean> } | null = null;
-export function useGuard(page: string, on: boolean, leave: () => Promise<boolean>): void {
+let guard: { stays: (to: Route) => boolean; leave: () => Promise<boolean> } | null = null;
+/** `stays` says which addresses keep what is unsaved. */
+export function useGuard(stays: (to: Route) => boolean, on: boolean, leave: () => Promise<boolean>): void {
   const ask = useEffectEvent(leave);
+  const kept = useEffectEvent(stays);
   useEffect(() => {
     if (!on) return;
-    guard = { page, leave: () => ask() };
+    guard = { stays: (to) => kept(to), leave: () => ask() };
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener('beforeunload', unload);
     return () => {
       guard = null;
       removeEventListener('beforeunload', unload);
     };
-  }, [page, on]);
+  }, [on]);
 }
 export function useRoute(): Route {
   const [r, set] = useState(parse);
@@ -218,7 +285,7 @@ export function useRoute(): Route {
     let here = location.hash;
     const f = () => {
       const [to, g] = [location.hash, guard];
-      if (g && parse().page !== g.page) {
+      if (g && !g.stays(parse())) {
         history.replaceState(null, '', here || '#/');
         void g.leave().then((yes) => {
           if (yes) {

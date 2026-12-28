@@ -3,23 +3,30 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFil
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { describe, test } from 'vitest';
 import { writeFiles } from './support/project.ts';
 import { tempDir } from './support/servers.ts';
 
 const main = process.env['PIXELFORGE_BIN'] ?? fileURLToPath(new URL('../apps/cli/src/main.ts', import.meta.url));
-let dir: ReturnType<typeof tempDir>;
-const env = (more = {}) => ({ PATH: process.env['PATH'], HOME: process.env['HOME'], PIXELFORGE_DATA: join(dir.path, 'data'), ...more });
-const cli = (args: string[], more = {}) => new Promise<{ code: number; out: string; err: string }>((done) => {
-  const child = execFile(process.execPath, [main, 'test', dir.path, ...args], { env: env(more) }, (_, out, err) => done({ code: child.exitCode ?? -1, out, err }));
-});
-const page = (color: string) => `<!doctype html><title>x</title><body style="margin:0"><div style="width:120px;height:60px;background:${color}"></div>`;
-const config = (o: object) => writeFiles(dir.path, { 'pixelforge/tests.json': JSON.stringify(o) });
-const baselines = () => (existsSync(join(dir.path, 'pixelforge/baselines')) ? readdirSync(join(dir.path, 'pixelforge/baselines'), { recursive: true }).filter((f) => String(f).endsWith('.png')).map(String).sort() : []);
-beforeEach(() => { dir = tempDir(); });
-afterEach(() => dir.remove());
+const page = (color: string, more = '') => `<!doctype html><title>x</title><body style="margin:0"><div style="width:120px;height:60px;background:${color}"></div>${more}`;
+/** A project of its own for each test, so that they can run side by side. */
+function setup(onTestFinished: (f: () => void) => void) {
+  const dir = tempDir();
+  onTestFinished(() => dir.remove());
+  const env = (more = {}) => ({ PATH: process.env['PATH'], HOME: process.env['HOME'], PIXELFORGE_DATA: join(dir.path, 'data'), ...more });
+  return {
+    dir, env,
+    cli: (args: string[], more = {}) => new Promise<{ code: number; out: string; err: string }>((done) => {
+      const child = execFile(process.execPath, [main, 'test', dir.path, ...args], { env: env(more) }, (_, out, err) => done({ code: child.exitCode ?? -1, out, err }));
+    }),
+    config: (o: object) => writeFiles(dir.path, { 'pixelforge/tests.json': JSON.stringify(o) }),
+    baselines: () => (existsSync(join(dir.path, 'pixelforge/baselines')) ? readdirSync(join(dir.path, 'pixelforge/baselines'), { recursive: true }).filter((f) => String(f).endsWith('.png')).map(String).sort() : []),
+  };
+}
 
-test('new, approved, unchanged, changed: and only approving touches a baseline', async () => {
+describe.concurrent('page tests', () => {
+test('new, approved, unchanged, changed: and only approving touches a baseline', async ({ expect, onTestFinished }) => {
+  const { dir, cli, config, baselines } = setup(onTestFinished);
   writeFiles(dir.path, { 'index.html': page('#2563eb'), 'about.html': page('#16a34a') });
   config({ sizes: ['320x200', '640x200'], pages: [{ name: 'home', path: '/' }, { name: 'about', path: '/about.html', sizes: ['320x200'] }] });
   const first = await cli([]);
@@ -56,7 +63,8 @@ test('new, approved, unchanged, changed: and only approving touches a baseline',
   expect(readFileSync(join(dir.path, 'pixelforge/results/.gitignore'), 'utf8')).toBe('*\n');
 }, 60_000);
 
-test('a missing page does not stop the others, and mistakes in the file are explained', async () => {
+test('a missing page does not stop the others, and mistakes in the file are explained', async ({ expect, onTestFinished }) => {
+  const { dir, cli, config } = setup(onTestFinished);
   expect(await cli([])).toMatchObject({ code: 2, err: expect.stringMatching(/tests\.json does not exist\nCreate it, for example/) });
   writeFiles(dir.path, { 'index.html': page('#000') });
   config({ pages: [{ name: '../up', path: '/' }] });
@@ -69,7 +77,8 @@ test('a missing page does not stop the others, and mistakes in the file are expl
   expect(await cli(['--only', 'nope'])).toMatchObject({ code: 2, err: expect.stringContaining('Known: gone, home') });
 }, 30_000);
 
-test('a project cannot send the test elsewhere, on the web or on disk', async () => {
+test('a project cannot send the test elsewhere, on the web or on disk', async ({ expect, onTestFinished }) => {
+  const { dir, cli, config } = setup(onTestFinished);
   config({ url: 'https://example.com', pages: [{ name: 'home', path: '/' }] });
   expect((await cli([])).out).toContain('is not on this machine');
   mkdirSync(join(dir.path, 'elsewhere'));
@@ -77,7 +86,8 @@ test('a project cannot send the test elsewhere, on the web or on disk', async ()
   expect(await cli([])).toMatchObject({ code: 2, err: expect.stringContaining('leads somewhere else') });
 });
 
-test('it starts the site by its own script, and stops it, also when interrupted', async () => {
+test('it starts the site by its own script, and stops it, also when interrupted', async ({ expect, onTestFinished }) => {
+  const { dir, env, cli, config } = setup(onTestFinished);
   const site = (delay: number) => `import h from 'node:http'; import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid));
 setTimeout(() => h.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(${JSON.stringify(page('#000'))}); }).listen(0, '127.0.0.1', function () { console.log('http://127.0.0.1:' + this.address().port + '/'); }), ${delay});`;
   writeFiles(dir.path, { 'package.json': '{"scripts":{"serve":"node site.mjs","slow":"node slow.mjs"}}', 'site.mjs': site(0), 'slow.mjs': site(60_000) });
@@ -94,3 +104,20 @@ setTimeout(() => h.createServer((q, r) => { r.setHeader('content-type', 'text/ht
   expect(await new Promise((r) => child.on('exit', r))).toBe(2);
   await expect.poll(runs).toBe(false);
 }, 40_000);
+
+test('what differs on each visit is covered, but not where it is', async ({ expect, onTestFinished }) => {
+  const { dir, cli, config } = setup(onTestFinished);
+  const news = (color: string, width = 80) => page('#2563eb', `<i class="news" style="display:block;width:${width}px;height:40px;background:${color}"></i>`);
+  writeFiles(dir.path, { 'index.html': news('#16a34a') });
+  config({ sizes: ['200x200'], mask: ['.news'], pages: [{ name: 'home', path: '/', mask: ['.gone'] }] });
+  await cli([]);
+  await cli(['--approve']);
+  writeFiles(dir.path, { 'index.html': news('#dc2626') });
+  expect((await cli([])).code).toBe(0);
+  writeFiles(dir.path, { 'index.html': news('#dc2626', 100) });
+  const moved = await cli(['--json']);
+  expect(moved.code).toBe(1);
+  // 20 by 40 pixels more are covered.
+  expect(JSON.parse(moved.out).results).toMatchObject([{ status: 'fail', visibleDifferencePercent: 2, warnings: [expect.stringContaining('Nothing on the page matches .gone')] }]);
+}, 60_000);
+});

@@ -1,27 +1,15 @@
 import type { Listing } from '@pixelforge/api/folders';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
-import { get, put, useAction, useLoad } from './api.ts';
+import { get, useLoad } from './api.ts';
 import { Button, TextField } from './controls.tsx';
 import { Icon } from './icons.tsx';
-import { Dialog, signal, toast } from './overlay.tsx';
-import { Empty, Loading, Notice, Problem } from './ui.tsx';
-
-interface Settings {
-  settings: { projectRoots: string[] };
-}
-/** Adds a folder to those PixelForge may use. Only ever called when someone pressed a button that says so. */
-export async function allowFolder(path: string): Promise<void> {
-  const { settings } = await get<Settings>('/api/settings');
-  await put('/api/settings', { projectRoots: [...new Set([...settings.projectRoots, path])] });
-  toast('Folder allowed. You can change this in the settings.');
-}
+import { Dialog, signal } from './overlay.tsx';
+import { Empty, Loading, Notice } from './ui.tsx';
 
 interface Ask {
   /** Where to start. */
   at: string;
-  /** The folder will be used at once, so it must be one PixelForge may use. */
-  use?: boolean;
   answer: (path: string | null) => void;
 }
 const asked = signal<Ask | null>(null);
@@ -44,16 +32,15 @@ export function Folders() {
 }
 
 let last = '';
-function Picker({ at: start, use = false, answer }: Ask) {
+function Picker({ at: start, answer }: Ask) {
   const [at, setAt] = useState({ path: start.trim() || last, near: true });
   // What is being typed, until it is opened or another folder is.
   const [typed, setTyped] = useState<string | null>(null);
   const { data, error, loading } = useLoad(
     `${at.near} ${at.path}`,
     () => get<Listing>(`/api/folders?path=${encodeURIComponent(at.path)}${at.near ? '&near' : ''}`),
-    true,
+    { keep: true },
   );
-  const act = useAction();
   const list = useRef<HTMLUListElement>(null);
   const here = data?.path;
   useEffect(() => {
@@ -89,15 +76,7 @@ function Picker({ at: start, use = false, answer }: Ask) {
     e.preventDefault();
     if (to !== undefined) rows[to]?.focus();
   };
-  // Whoever really wants this can still set it where PixelForge is started.
-  const tooWide = !!data?.wide && !(use && data.allowed);
-  const refused = use && data && !data.allowed;
   const waiting = loading || !!error || (typed !== null && typed.trim() !== here && typed !== at.path);
-  const choose = () =>
-    void act.run(async () => {
-      if (refused) await allowFolder(data.path);
-      answer(data!.path);
-    });
   return (
     <Dialog
       title="Choose a folder"
@@ -107,12 +86,11 @@ function Picker({ at: start, use = false, answer }: Ask) {
         <>
           <Button onClick={() => answer(null)}>Cancel</Button>
           <Button
-            kind={use && !data?.project ? undefined : 'primary'}
-            busy={act.busy}
-            disabled={!data || waiting || tooWide}
-            onClick={choose}
+            kind={data?.project ? 'primary' : undefined}
+            disabled={!data || waiting || data.wide}
+            onClick={() => answer(data!.path)}
           >
-            <span className="cut">{`${refused ? 'Allow and choose' : 'Choose'} ${data?.name ?? ''}`}</span>
+            <span className="cut">{`Choose ${data?.name ?? ''}`}</span>
           </Button>
         </>
       }
@@ -188,17 +166,11 @@ function Picker({ at: start, use = false, answer }: Ask) {
       ) : (
         !error && <Loading rows={6} />
       )}
-      {tooWide ? (
+      {data?.wide ? (
         <Notice>Open the folder of your project. This one holds nearly everything on this computer.</Notice>
       ) : (
-        refused && (
-          <Notice>
-            {!data.project && 'There is no package.json here, so this may not be the project itself. '}PixelForge may
-            not use this folder yet. Choosing it adds it to the project folders in the settings.
-          </Notice>
-        )
+        data && !data.project && <Notice>There is no package.json here, so this may not be the project itself.</Notice>
       )}
-      <Problem error={act.error} />
     </Dialog>
   );
 }

@@ -32,9 +32,35 @@ export interface Approval {
   id: string; runId: string; status: 'pending' | 'approved' | 'rejected' | 'applied'; title: string; detail: Record<string, unknown>; createdAt: string; decidedAt: string | null; decidedBy: string | null;
 }
 export interface OpenedDesign { id: string; fileKey: string; nodeId: string | null; version: string | null; name: string; openedAt: string }
+/** What a deletion took away. Files that something else still uses stay, and are not counted. */
+export interface Deleted { records: number; files: number; freedBytes: number }
+
+/** What of the records changed, for those who show them. `stored`: any artifact. */
+export type Topic = 'designs' | 'runs' | 'reports' | 'snapshots' | 'stored' | 'baselines' | 'links' | 'sessions' | 'projects';
+const TOPICS: Record<Topic, string[]> = {
+  designs: ['designs'], runs: ['runs', 'approvals'], reports: [], snapshots: [], stored: ['artifacts'], baselines: ['baselines'], links: ['mappings'], sessions: ['sessions', 'iterations'], projects: ['projects'],
+};
+/** The database counts by itself, so changes made by other processes count too. */
+const MARKS = `CREATE TABLE IF NOT EXISTS marks (topic TEXT PRIMARY KEY, n INTEGER NOT NULL);
+${Object.entries(TOPICS).map(([topic, tables]) => `INSERT OR IGNORE INTO marks VALUES ('${topic}', 0);
+${tables.flatMap((t) => ['INSERT', 'UPDATE', 'DELETE'].map((on) => `CREATE TRIGGER IF NOT EXISTS mark_${t}_${on.toLowerCase()} AFTER ${on} ON ${t} BEGIN UPDATE marks SET n = n + 1 WHERE topic = '${topic}'; END;`)).join('\n')}`).join('\n')}
+CREATE TRIGGER IF NOT EXISTS mark_kind AFTER INSERT ON artifacts WHEN NEW.kind IN ('report', 'plugin-snapshot') BEGIN UPDATE marks SET n = n + 1 WHERE topic = CASE NEW.kind WHEN 'report' THEN 'reports' ELSE 'snapshots' END; END;`;
 
 type Row = Record<string, string | number | null>;
 
+const BUSY = 5;
+/**
+ * SQLite waits for others by itself, except when it turns new data into the kind that several can use. Two that start
+ * at the same moment, such as an agent and the dashboard, then stand in each other's way. All of it can be done again.
+ */
+function patiently(open: () => void): void {
+  for (const end = Date.now() + 10_000; ;) {
+    try { return open(); } catch (e) {
+      if (((e as { errcode?: number }).errcode ?? 0) % 256 !== BUSY || Date.now() > end) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 + Math.random() * 40);
+    }
+  }
+}
 /**
  * SQLite for records and a content-addressed folder for bytes. Blobs are never
  * overwritten: the same content always has the same path.
@@ -51,7 +77,7 @@ export class Store {
     this.#db = new DatabaseSync(db);
     // SQLite gives its side files the same mode.
     chmodSync(db, 0o600);
-    this.#db.exec(`
+    patiently(() => this.#db.exec(`
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, mime TEXT NOT NULL, meta TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -67,10 +93,14 @@ export class Store {
       CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT);
       CREATE TABLE IF NOT EXISTS designs (id TEXT PRIMARY KEY, file_key TEXT NOT NULL, node_id TEXT, version TEXT, name TEXT NOT NULL, opened_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (root TEXT PRIMARY KEY, name TEXT, framework TEXT, seen_at TEXT NOT NULL);
-    `);
+      ${MARKS}
+    `));
   }
 
   close(): void { this.#db.close(); }
+
+  /** Grows with every change to what a topic is about, whoever made it. */
+  marks(): Record<Topic, number> { return Object.fromEntries(this.#all('SELECT topic, n FROM marks').map((r) => [r['topic'], r['n']])) as Record<Topic, number>; }
 
   #get(sql: string, ...a: (string | number | null)[]) { return this.#db.prepare(sql).get(...a) as Row | undefined; }
   #all(sql: string, ...a: (string | number | null)[]) { return this.#db.prepare(sql).all(...a) as Row[]; }
@@ -126,6 +156,60 @@ export class Store {
     return { ...out, keptBytes: kept };
   }
 
+  /** Deletes records in one step, and then the files nothing points at any more. */
+  #delete(take: () => Row[]): Deleted {
+    this.#db.exec('BEGIN IMMEDIATE');
+    let gone: Row[];
+    try { gone = take(); this.#db.exec('COMMIT'); } catch (e) { this.#db.exec('ROLLBACK'); throw e; }
+    const out: Deleted = { records: gone.length, files: 0, freedBytes: 0 };
+    for (const [path, sha] of new Map(gone.filter((r) => r['sha256']).map((r) => [this.blobPath(String(r['sha256']), String(r['mime'])), String(r['sha256'])]))) {
+      if (!existsSync(path) || this.#get('SELECT 1 FROM artifacts WHERE sha256 = ? UNION SELECT 1 FROM cache WHERE sha256 = ?', sha, sha)) continue;
+      out.freedBytes += statSync(path).size;
+      out.files++;
+      rmSync(path, { force: true });
+    }
+    return out;
+  }
+
+  /** Deletes a workflow with everything it recorded. A picture that a baseline uses stays, since baselines are approved by people. */
+  deleteRun(id: string): Deleted {
+    const { sessionId } = this.getRun(id);
+    return this.#delete(() => {
+      this.#run('UPDATE artifacts SET session_id = NULL WHERE session_id = ? AND id IN (SELECT artifact_id FROM baselines)', sessionId);
+      return [
+        ...this.#all('DELETE FROM artifacts WHERE session_id = ? RETURNING sha256, mime', sessionId),
+        ...this.#all('DELETE FROM iterations WHERE session_id = ? RETURNING number', sessionId), ...this.#all('DELETE FROM events WHERE run_id = ? RETURNING seq', id),
+        ...this.#all('DELETE FROM approvals WHERE run_id = ? RETURNING id', id), ...this.#all('DELETE FROM runs WHERE id = ? RETURNING id', id), ...this.#all('DELETE FROM sessions WHERE id = ? RETURNING id', sessionId),
+      ];
+    });
+  }
+  /** Deletes these artifacts, except those that a baseline uses, and what comparisons in sessions said about them. */
+  deleteArtifacts(ids: string[]): Deleted {
+    return this.#delete(() => ids.flatMap((id) => [
+      ...this.#all('DELETE FROM iterations WHERE report_artifact = ? RETURNING number', id),
+      ...this.#all('DELETE FROM artifacts WHERE id = ? AND id NOT IN (SELECT artifact_id FROM baselines) RETURNING sha256, mime', id),
+    ]));
+  }
+  /** Artifacts made from a design, in whatever version it was. */
+  designArtifacts(fileKey: string, nodeId: string | null): Artifact[] {
+    // The ID of a design is `file@version/node`.
+    return this.#all(`SELECT * FROM artifacts WHERE json_extract(meta, '$.designId') LIKE ? ORDER BY created_at, rowid`, `${fileKey}@%`).map((r) => this.#artifact(r))
+      .filter((a) => String(a.meta['designId']).replace(/^[^/]*\//, '') === (nodeId ?? 'file'));
+  }
+  /** Forgets a design in all its versions, and drops what was downloaded of it. What was made from it stays. */
+  deleteDesign(fileKey: string, nodeId: string | null): Deleted {
+    return this.#delete(() => {
+      const gone = this.#all('DELETE FROM designs WHERE file_key = ? AND node_id IS ? RETURNING id', fileKey, nodeId);
+      // What the whole file shares goes with its last design.
+      const last = !this.#get('SELECT 1 FROM designs WHERE file_key = ?', fileKey);
+      const own = `/${nodeId ?? 'file'}`;
+      const keys = this.#all(`SELECT key FROM cache WHERE instr(key, ':' || ? || '@') OR key = 'rest:head:' || ?`, fileKey, fileKey).map((r) => String(r['key']))
+        .filter((k) => last || k.replace(/^[^/]*(?=\/)/, '').replace(/[?#].*$/, '') === own);
+      return [...gone, ...keys.flatMap((k) => this.#all('DELETE FROM cache WHERE key = ? RETURNING sha256, mime', k))];
+    });
+  }
+  forgetProject(root: string): boolean { return this.#run('DELETE FROM projects WHERE root = ?', root).changes > 0; }
+
   #artifact(r: Row): Artifact {
     return {
       id: String(r['id']), sessionId: r['session_id'] as string | null, kind: String(r['kind']), mime: String(r['mime']),
@@ -141,6 +225,8 @@ export class Store {
       a.data.byteLength, JSON.stringify(a.meta ?? {}), new Date().toISOString());
     return this.getArtifact(id);
   }
+  /** Makes artifacts part of a session, so that they go with it. Those of another session stay there. */
+  adoptArtifacts(sessionId: string, ids: string[]): void { for (const id of ids) this.#run('UPDATE artifacts SET session_id = ? WHERE id = ? AND session_id IS NULL', sessionId, id); }
   /** Stores a file's content as an artifact, then deletes the file. */
   adoptFile(path: string, a: { mime: string; kind: string; sessionId?: string | undefined; meta?: Record<string, unknown> }): Artifact {
     const stored = this.addArtifact({ ...a, data: readFileSync(path) });
@@ -321,8 +407,10 @@ export class Store {
   markApplied(id: string): void { this.#run(`UPDATE approvals SET status = 'applied' WHERE id = ? AND status = 'approved'`, id); }
 
   rememberDesign(d: Omit<OpenedDesign, 'openedAt'>): void { this.#run('INSERT OR REPLACE INTO designs VALUES (?, ?, ?, ?, ?, ?)', d.id, d.fileKey, d.nodeId, d.version, d.name, new Date().toISOString()); }
-  recentDesigns(limit = 20): OpenedDesign[] {
-    return this.#all('SELECT * FROM designs ORDER BY opened_at DESC LIMIT ?', limit).map((r) => ({ id: String(r['id']), fileKey: String(r['file_key']), nodeId: r['node_id'] as string | null, version: r['version'] as string | null, name: String(r['name']), openedAt: String(r['opened_at']) }));
+  /** Each design once, in the version it was last opened in. With `versions`, every one it was ever opened in. */
+  recentDesigns(limit = 20, o: { versions?: boolean } = {}): OpenedDesign[] {
+    // Of a group, SQLite takes the other columns from the row that holds the maximum. Two in one millisecond are told apart by the order they came in.
+    return this.#all(`SELECT *, MAX(opened_at || printf('%016d', rowid)) AS last FROM designs GROUP BY ${o.versions ? 'id' : 'file_key, node_id'} ORDER BY last DESC LIMIT ?`, limit).map((r) => ({ id: String(r['id']), fileKey: String(r['file_key']), nodeId: r['node_id'] as string | null, version: r['version'] as string | null, name: String(r['name']), openedAt: String(r['opened_at']) }));
   }
   rememberProject(p: { root: string; name: string | null; framework: string | null }): void { this.#run('INSERT OR REPLACE INTO projects VALUES (?, ?, ?, ?)', p.root, p.name, p.framework, new Date().toISOString()); }
   recentProjects(limit = 20): { root: string; name: string | null; framework: string | null; seenAt: string }[] {
@@ -331,6 +419,13 @@ export class Store {
 
   setMapping(project: string, figmaKey: string, value: Record<string, unknown>): void {
     this.#run('INSERT OR REPLACE INTO mappings VALUES (?, ?, ?, ?)', project, figmaKey, JSON.stringify(value), new Date().toISOString());
+  }
+  /** Says whether there was one. */
+  removeMapping(project: string, figmaKey: string): boolean {
+    return this.#run('DELETE FROM mappings WHERE project = ? AND figma_key = ?', project, figmaKey).changes > 0;
+  }
+  listMappings(project: string): { figmaKey: string; value: Record<string, unknown>; updatedAt: string }[] {
+    return this.#all('SELECT * FROM mappings WHERE project = ? ORDER BY updated_at DESC', project).map((r) => ({ figmaKey: String(r['figma_key']), value: JSON.parse(String(r['value'])), updatedAt: String(r['updated_at']) }));
   }
   getMappings(project: string): Map<string, Record<string, unknown>> {
     return new Map(this.#all('SELECT * FROM mappings WHERE project = ?', project).map((r) => [String(r['figma_key']), JSON.parse(String(r['value']))]));

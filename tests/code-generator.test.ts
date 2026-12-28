@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { applyChanges, serveFolder } from '../packages/agent-workflows/src/index.ts';
 import { emit, tailwindClass, type ElementNode } from '../packages/code-generator/src/index.ts';
+import { figmaKey } from '../packages/project-analyzer/src/index.ts';
 import { visualHarness } from './support/harness.ts';
 import { generateFor, htmlProject, writeFiles } from './support/project.ts';
 import { tempDir } from './support/servers.ts';
@@ -53,6 +54,34 @@ describe('it follows the project', () => {
     expect(b.files[0]).toMatchObject({ path: 'src/components/ProductCard.vue', content: expect.stringMatching(/<template>[\s\S]*<style scoped>/) });
     expect(c.files[0]).toMatchObject({ path: 'src/components/ProductCard.svelte', content: expect.stringMatching(/<h2 class="title"[\s\S]*<style>/) });
   });
+  describe('a component linked by hand', () => {
+    const files = { ...react, 'src/components/Cta.jsx': 'export default function Cta({ look, wide, label }) { return <button className={look}>{label}</button>; }' };
+    const link = async (v: object) => {
+      const graph = await h.designs.graph(designId);
+      return new Map([[figmaKey(await graph.node('10:5'), 'FILE'), { component: 'Cta', file: 'src/components/Cta.jsx', figmaName: 'Button', props: [], defaults: {}, ...v }]]);
+    };
+    test('is used under any name, with its own props', async () => {
+      const root = temp();
+      writeFiles(root, files);
+      const props = [{ figma: 'Variant', prop: 'look', values: { Primary: 'solid' } }, { figma: 'Size', prop: null, values: {} }, { figma: 'Label', prop: 'label', values: {} }];
+      const g = await make(root, { links: await link({ props, defaults: { wide: 'true' } }) });
+      expect(g.files[0]?.content).toContain('import Cta from "./Cta";');
+      expect(g.files[0]?.content).toMatch(/data-pixelforge-node="10:5">\s*<Cta label="Add to cart" look="solid" wide \/>/);
+      expect(g.notes.join()).not.toContain('Cta');
+      // The new component may have the same name.
+      const same = await make(root, { name: 'Cta', directory: 'src/pages', links: await link({ props, defaults: {} }) });
+      expect(same.files[0]?.content).toMatch(/import Cta2 from "..\/components\/Cta";[\s\S]*export default function Cta\(\)[\s\S]*<Cta2 /);
+    });
+    test('that is gone is reported, and nothing else is put in its place', async () => {
+      const root = temp();
+      writeFiles(root, { ...react, 'src/components/Button.jsx': 'export function Button({ variant, size, children }) { return <button>{children}</button>; }' });
+      const g = await make(root, { links: await link({}) });
+      expect(g.reused).toEqual([]);
+      expect(g.files[0]?.content).toContain('Add to cart');
+      expect(g.notes.join()).toContain('"Button" is linked to Cta in src/components/Cta.jsx, which is not in the project any more');
+      expect((await make(root, { links: await link({ component: null, file: null }) })).reused).toEqual([]);
+    });
+  });
   test('an unsupported framework is refused, not guessed', async () => {
     const root = temp();
     writeFiles(root, { 'package.json': '{"dependencies":{"@angular/core":"20"}}' });
@@ -77,4 +106,5 @@ test('Tailwind classes keep exact values', () => {
   expect(tailwindClass('box-shadow', '0 1px 2px #0000004d')).toBe('[box-shadow:0_1px_2px_#0000004d]');
   expect(tailwindClass('color', 'var(--ink)')).toBe('text-[color:var(--ink)]');
   expect(tailwindClass('margin', '0')).toBe('m-0');
+  expect(tailwindClass('top', 'calc(env(safe-area-inset-top) + 72px)')).toBe('[top:calc(env(safe-area-inset-top)_+_72px)]');
 });

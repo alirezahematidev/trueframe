@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { applyChanges, DevServers, rollback } from '../packages/agent-workflows/src/index.ts';
+import { applyChanges, DevServers, fileSha, rollback } from '../packages/agent-workflows/src/index.ts';
 import { Store } from '../packages/storage/src/index.ts';
 import { tempDir } from './support/servers.ts';
 
@@ -32,6 +32,16 @@ test('an existing file is not replaced blindly, nor a later edit undone', () => 
   writeFileSync(join(dir.path, 'a.css'), 'edited by hand');
   expect(() => rollback(store, r.checkpoint, () => {})).toThrow('Edited or removed since');
   expect(read('a.css')).toBe('edited by hand');
+});
+test('a picture is replaced only if it is known, and comes back byte by byte', () => {
+  const [old, now] = [Buffer.from([0x89, 0x50, 0xff, 0x00, 0xfe]), Buffer.from([0x89, 0x50, 0x01])];
+  writeFileSync(join(dir.path, 'a.png'), old);
+  const artifact = store.addArtifact({ data: now, mime: 'image/png', kind: 'asset' }).id;
+  expect(() => applyChanges(store, dir.path, [{ path: 'a.png', artifact }])).toThrow('already exists with other content');
+  const r = applyChanges(store, dir.path, [{ path: 'a.png', artifact, expectedSha256: fileSha(dir.path, 'a.png') }]);
+  expect(readFileSync(join(dir.path, 'a.png')).equals(now)).toBe(true);
+  rollback(store, r.checkpoint, () => {});
+  expect(readFileSync(join(dir.path, 'a.png')).equals(old)).toBe(true);
 });
 test.each(['../x', '/etc/x', '.env', '.env.local', 'a/../.git/config', 'node_modules/x/i.js', 'pnpm-lock.yaml', 'link/x'])('refuses %s', (path) => {
   const out = tempDir();
@@ -84,6 +94,13 @@ test('uses the server that already runs for a project, and leaves it running', a
   expect(s).toMatchObject({ url, reused: true });
   await d.stop(s.id);
   expect(await (await fetch(url)).text()).toBe('mine');
+  // Next.js first names the port it tried itself, and says where the other one is and what it serves.
+  const next = (folder: string) => `console.log('- Local: http://localhost:1'); console.error(${JSON.stringify(`⨯ Another next dev server is already running.\n\n- Local:        ${url}\n- PID:          1\n- Dir:          ${folder}`)}); process.exit(1);`;
+  writeFileSync(join(dir.path, 'again.mjs'), next(join(dir.path, 'apps/web')));
+  expect(await d.start({ projectRoot: dir.path, script: 'dev', scripts, packageManager: 'npm' })).toMatchObject({ url, reused: true });
+  await d.stopAll();
+  writeFileSync(join(dir.path, 'again.mjs'), next('/somewhere/else'));
+  await expect(d.start({ projectRoot: dir.path, script: 'dev', scripts, packageManager: 'npm' })).rejects.toMatchObject({ code: 'dev_server_failed', message: expect.stringContaining('It belongs to /somewhere/else') });
   // Someone else's server on the wanted port is not this project.
   await expect(d.start({ projectRoot: dir.path, script: 'other', scripts, packageManager: 'npm' })).rejects.toMatchObject({ code: 'dev_server_failed' });
   mine.close();

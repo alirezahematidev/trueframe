@@ -1,6 +1,8 @@
 import { connect } from 'node:net';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, sep } from 'node:path';
 import { PixelForgeError } from '@pixelforge/shared-types';
 
 export interface DevServer { id: string; projectRoot: string; script: string; url: string; pid: number; /** Someone else started it. It is used, and never stopped. */ reused?: true }
@@ -10,8 +12,22 @@ interface Running { info: DevServer; child: ChildProcess; log: string }
 const ANOTHER = /\banother\b[^\n]*\b(?:dev|server)\b/i;
 const ansi = /\u001b\[[0-9;]*m/g;
 
+const ADDRESS = /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+[^\s]*/;
+/** Where the first one is. Before that sentence stand the addresses that the script tried in vain. */
+function firstOne(log: string): { url: string | undefined; dir: string | undefined } | null {
+  const m = ANOTHER.exec(log);
+  if (!m) return null;
+  const after = log.slice(m.index);
+  return { url: (ADDRESS.exec(after) ?? ADDRESS.exec(log))?.[0], dir: /^\W*dir(?:ectory)?:\s*(\S.*?)\s*$/im.exec(after)?.[1] };
+}
+/** Without links, also for a folder that is gone. */
+const real = (p: string): string => (existsSync(p) ? realpathSync(p) : dirname(p) === p ? p : join(real(dirname(p)), basename(p)));
+const inside = (dir: string, root: string) => { const [d, r] = [real(dir), real(root)]; return d === r || d.startsWith(r + sep) || r.startsWith(d + sep); };
+/** What a script said last, without the lines that only its package manager says. */
+export const lastWords = (log: string, lines = 12): string => log.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^(npm|yarn|pnpm|bun) (error|ERR!|run|info|warn)|^info Visit |^\$ |^> /i.test(l.trim())).slice(-lines).join('\n').slice(-1200);
+
 /** Credentials meant for PixelForge are not the project's business. */
-const projectEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FIGMA_|PIXELFORGE_|ANTHROPIC_)/.test(k))), BROWSER: 'none', FORCE_COLOR: '0' });
+export const projectEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FIGMA_|PIXELFORGE_|ANTHROPIC_)/.test(k))), BROWSER: 'none', FORCE_COLOR: '0' });
 const requireScript = (scripts: Record<string, string>, script: string) => {
   if (!Object.hasOwn(scripts, script)) throw new PixelForgeError('script_not_found', `package.json has no script "${script}"`, `Available: ${Object.keys(scripts).join(', ') || 'none'}`);
 };
@@ -67,6 +83,7 @@ export class DevServers {
   readonly #running = new Map<string, Running>();
   /** Started, but not answering yet. */
   readonly #starting = new Set<ChildProcess>();
+  get running(): number { return this.#running.size + this.#starting.size; }
 
   async start(o: { projectRoot: string; script: string; scripts: Record<string, string>; packageManager: string; url?: string | undefined; timeoutMs?: number }): Promise<DevServer> {
     requireScript(o.scripts, o.script);
@@ -83,14 +100,23 @@ export class DevServers {
     // Not "exit": the last output may still be on its way then.
     child.on('close', (c, s) => { this.#starting.delete(child); state.ended ??= s ?? `exit code ${c}`; });
     const deadline = Date.now() + (o.timeoutMs ?? 60_000);
+    let faulty = 0;
     while (Date.now() < deadline) {
-      const reused = ANOTHER.test(state.log);
+      const first = firstOne(state.log);
+      const reused = first !== null;
       if (state.ended && !reused) break;
+      if (first?.dir && !inside(first.dir, o.projectRoot)) {
+        this.#kill(child);
+        throw new PixelForgeError('dev_server_failed', `Another development server is in the way. It belongs to ${first.dir}`, 'Stop it, or pass the URL of a page of this project.');
+      }
       // An address in a complaint belongs to someone else's server.
-      const said = reused ? state.log : state.log.split('\n').filter((l) => !/\bin use\b|\balready\b|EADDRINUSE|\berror\b/i.test(l)).join('\n');
-      const found = o.url ?? /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+[^\s]*/.exec(said)?.[0];
+      const said = state.log.split('\n').filter((l) => !/\bin use\b|\balready\b|EADDRINUSE|\berror\b/i.test(l)).join('\n');
+      const found = o.url ?? (first ? first.url : ADDRESS.exec(said)?.[0]);
       const url = found && !reused && !o.url ? await ownAddress(found, taken, child.pid!) : found;
-      if (url && await fetch(url, { signal: AbortSignal.timeout(2000), redirect: 'manual' }).then((r) => r.status < 500, () => false)) {
+      const status = url ? await fetch(url, { signal: AbortSignal.timeout(first ? 10_000 : 2000), redirect: 'manual' }).then((r) => r.status, () => 0) : 0;
+      // A front page that needs a missing backend always fails, and the server is there all the same.
+      if (status >= 500) faulty ||= Date.now(); else faulty = 0;
+      if (url && status && (status < 500 || first || Date.now() - faulty > 3000)) {
         // One that answers while the script is on its way out is not this project's either.
         if (!reused) { await new Promise((r) => setTimeout(r, 300)); if (state.ended) break; }
         const info: DevServer = { id: `srv_${randomUUID()}`, projectRoot: o.projectRoot, script: o.script, url, pid: child.pid!, ...(reused ? { reused } : {}) };
@@ -100,11 +126,14 @@ export class DevServers {
         if (reused) this.#kill(child); else child.on('exit', () => this.#running.delete(info.id));
         return info;
       }
-      if (state.ended) break;
+      // The one that runs may be busy with a page. The script has said all it had to say.
+      if (state.ended && !(first?.url && Date.now() < deadline)) break;
       await new Promise((r) => setTimeout(r, 200));
     }
     this.#kill(child);
-    throw new PixelForgeError('dev_server_failed', `"${o.script}" ${state.ended ? `stopped (${state.ended})` : 'did not answer in time'}: ${state.log.slice(-1500).trim()}`, 'If it prints no address, pass its URL.');
+    const first = firstOne(state.log);
+    if (first) throw new PixelForgeError('dev_server_failed', `The project already runs${first.url ? ` at ${first.url}, but that address does not answer` : ', but its address is not known'}`, first.url ? 'Stop that server and try again, or pass the URL of the page.' : 'Pass the URL of the page.');
+    throw new PixelForgeError('dev_server_failed', `"${o.script}" ${state.ended ? `stopped (${state.ended})` : 'did not answer in time'}: ${lastWords(state.log) || 'it said nothing'}`, state.ended ? `Run \`${o.packageManager} run ${o.script}\` in ${o.projectRoot} to see why.` : 'If it prints no address, pass its URL.');
   }
 
   /** Stops the whole process group: package managers start the server as a child. */

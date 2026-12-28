@@ -30,10 +30,12 @@ export interface Verdict {
 
 export function judge(image: ImageReport, c: Classification, limits: Partial<Criteria> = {}): Verdict {
   const l = { ...DEFAULT_CRITERIA, ...limits };
+  // With every pixel left out there is nothing to judge by.
+  const pixels = image.exact.totalPixels > 0;
   const values: Record<keyof Criteria, number | null> = {
-    maxVisibleDifferencePercent: image.color.overThresholdPercent,
-    minSsim: image.ssim,
-    minEdgeSimilarity: image.edges.similarity,
+    maxVisibleDifferencePercent: pixels ? image.color.overThresholdPercent : null,
+    minSsim: pixels ? image.ssim : null,
+    minEdgeSimilarity: pixels ? image.edges.similarity : null,
     minGeometryAccuracy: c.geometry.value,
     minTypographyAccuracy: c.typography.none ? 1 : c.typography.value,
     // A frame without assets has nothing to get wrong.

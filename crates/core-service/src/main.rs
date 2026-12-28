@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use visual_diff::{compare_files, load, NamedRegion, Options};
+use visual_diff::{compare_files, load, sample, Area, NamedRegion, Options};
 
 struct Failure { code: &'static str, message: String }
 type Outcome = Result<Value, Failure>;
@@ -55,10 +55,12 @@ struct At { root: String, x: f64, y: f64 }
 #[serde(rename_all = "camelCase")]
 struct Compare {
     reference: PathBuf, actual: PathBuf, out_dir: Option<PathBuf>,
-    #[serde(default)] regions: Vec<NamedRegion>, #[serde(default)] options: Options,
+    #[serde(default)] regions: Vec<NamedRegion>, #[serde(default)] ignore: Vec<Area>, #[serde(default)] options: Options,
 }
 #[derive(Deserialize)]
 struct ImagePath { path: PathBuf }
+#[derive(Deserialize)]
+struct Sample { path: PathBuf, regions: Vec<NamedRegion>, columns: u32, rows: u32 }
 
 #[derive(Default)]
 struct Service { graphs: HashMap<String, Graph> }
@@ -68,9 +70,10 @@ impl Service {
         match method {
             "ping" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "schemaVersion": figma_core::schema::SCHEMA_VERSION})),
             "image.info" => load(&params::<ImagePath>(p)?.path).map_err(|e| fail("image_error")(&e)).and_then(|(_, i)| out::<_, String>(Ok(i))),
+            "image.sample" => { let s: Sample = params(p)?; sample(&s.path, &s.regions, s.columns, s.rows).map_err(|e| fail("image_error")(&e)).and_then(|v| out::<_, String>(Ok(v))) }
             "image.compare" => {
                 let c: Compare = params(p)?;
-                let (report, artifacts) = compare_files(&c.reference, &c.actual, c.out_dir.as_deref(), &c.regions, &c.options)
+                let (report, artifacts) = compare_files(&c.reference, &c.actual, c.out_dir.as_deref(), &c.regions, &c.ignore, &c.options)
                     .map_err(|e| fail("image_error")(&e))?;
                 Ok(json!({"report": report, "artifacts": artifacts}))
             }
@@ -112,6 +115,7 @@ impl Service {
             "graph.nodesAt" => { let q: At = params(p)?; out(g.nodes_at(&q.root, q.x, q.y)) }
             "graph.repeated" => { let q: Repeated = params(p)?; out(g.repeated_structures(&q.root, q.min_count, q.min_nodes)) }
             "graph.tokens" => out(g.tokens_report(&params::<ById>(p)?.id)),
+            "graph.behaviour" => out(g.behaviour(&params::<ById>(p)?.id)),
             "graph.assets" => out(g.assets(&params::<ById>(p)?.id)),
             "graph.compare" => { let q: Pair = params(p)?; out(g.compare(&q.a, &q.b)) }
             "graph.commonAncestor" => {

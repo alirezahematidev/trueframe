@@ -22,6 +22,13 @@ pub struct Row {
     pub hidden: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub warnings: usize,
+    /// Notes of a designer on it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub notes: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub interactions: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub animated: bool,
 }
 fn is_zero(n: &usize) -> bool {
     *n == 0
@@ -96,6 +103,9 @@ impl Graph {
             component: n.component.as_ref().and_then(|c| c.component_set_name.clone().or(c.component_name.clone())),
             hidden: !n.effective_visible,
             warnings: n.warnings.len(),
+            notes: n.annotations.len(),
+            interactions: n.interactions.len(),
+            animated: n.motion.is_some(),
         }
     }
 

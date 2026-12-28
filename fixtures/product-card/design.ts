@@ -33,8 +33,16 @@ const components = { '20:1': { key: 'cmp', name: 'Variant=Primary, Size=Large', 
 const componentSets = { '20:0': { key: 'set', name: 'Button', description: '' } };
 
 export const file = { name: 'Shop', lastModified: '2026-01-02T03:04:05Z', version: '42', role: 'viewer', editorType: 'figma', schemaVersion: 0 };
+/** The page the card is on: also a frame in a section, a hidden one and a loose text. */
+export const canvas = {
+  id: '9:1', name: 'Shop page', type: 'CANVAS', backgroundColor: rgb('#FFFFFF'), children: [
+    card,
+    { id: '9:2', name: 'States', type: 'SECTION', ...box(500, 0, 500, 500), children: [{ id: '9:3', name: 'Card, sold out', type: 'FRAME', ...box(520, 20, 360, 352), children: [] }] },
+    { id: '9:4', name: 'Old card', type: 'FRAME', visible: false, ...box(1200, 0, 360, 352), children: [{ id: '9:5', name: 'Nothing', type: 'FRAME', children: [] }] },
+  ],
+};
 export const nodesResponse = (ids: string[]) => ({
-  ...file, nodes: Object.fromEntries(ids.map((id) => [id, id === card.id ? { document: card, components, componentSets, styles: {}, schemaVersion: 0 } : null])),
+  ...file, nodes: Object.fromEntries(ids.map((id) => [id, id === card.id || id === canvas.id ? { document: id === card.id ? card : canvas, components, componentSets, styles: {}, schemaVersion: 0 } : null])),
 });
 export const fileResponse = {
   ...file, components, componentSets, styles: {},

@@ -1,19 +1,22 @@
 import { Component, StrictMode, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { connection, get, href, listen, signIn, useEvents, useLoad, useRoute, type ApiError } from './api.ts';
+import { connection, get, href, listen, signIn, useLoad, useRoute, type ApiError } from './api.ts';
+import { ChooseProject } from './choose.tsx';
 import { Button, LinkButton, Segmented } from './controls.tsx';
 import { Folders } from './folders.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Questions, Tips, Toasts } from './overlay.tsx';
-import { Shared, type Overview } from './overview-data.ts';
+import { Shared, useIsLive, type Overview } from './overview-data.ts';
 import { ComparePage } from './pages/compare.tsx';
 import { DesignPage } from './pages/design.tsx';
+import { LinksPage } from './pages/links.tsx';
 import { OverviewPage } from './pages/overview.tsx';
 import { ProjectPage } from './pages/project.tsx';
 import { RunsPage } from './pages/runs.tsx';
 import { SettingsPage } from './pages/settings.tsx';
-import { Empty, Problem, useClock } from './ui.tsx';
+import { Removals } from './remove.tsx';
+import { Empty, Loading, Page as Frame, Problem, shortPath, useClock } from './ui.tsx';
 
 import './style.css';
 
@@ -24,8 +27,12 @@ const PAGES = {
   runs: ['Workflows', RunsPage],
   compare: ['Comparisons', ComparePage],
   settings: ['Settings', SettingsPage],
+  links: ['Component links', LinksPage],
 } as const;
 type PageName = keyof typeof PAGES;
+/** Pages that belong to another one have no place of their own in the navigation. */
+const PART_OF: Partial<Record<PageName, PageName>> = { links: 'project' };
+const NAV = (Object.keys(PAGES) as PageName[]).filter((k): k is Exclude<PageName, 'links'> => !PART_OF[k]);
 
 /** A page that cannot show something unexpected must not take the navigation with it. */
 class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -84,6 +91,7 @@ function App() {
       )}
       <Folders />
       <Questions />
+      <Removals />
       <Toasts />
       <Tips />
     </>
@@ -96,19 +104,21 @@ function Shell() {
   const { data, error, reload } = useLoad(
     `overview at ${route.page}/${route.id}`,
     () => get<Overview>('/api/overview'),
-    true,
+    { keep: true, live: ['project', 'projects', 'designs', 'runs', 'reports', 'sessions', 'agents'] },
   );
   const [theme, setTheme] = useState(saved);
   useClock();
   useEffect(listen, []);
-  useEvents(reload);
   const known = Object.hasOwn(PAGES, route.page);
   const [title, Page] = PAGES[known ? (route.page as PageName) : 'overview'];
+  const project = data?.project;
+  const choosing = data && (!project || (route.page === 'project' && route.id === 'choose'));
   const decide = data?.runs.reduce((n, r) => n + r.pending, 0) ?? 0;
-  const live = data?.runs.filter((r) => r.status === 'running' && !r.interrupted).length ?? 0;
+  const isLive = useIsLive();
+  const live = data?.runs.filter(isLive).length ?? 0;
   useEffect(() => {
-    document.title = `${decide ? `(${decide}) ` : ''}${known ? title : 'Not found'} · PixelForge`;
-  }, [title, known, decide]);
+    document.title = `${decide ? `(${decide}) ` : ''}${!known ? 'Not found' : choosing ? 'Choose a project' : title}${project ? ` · ${project.name ?? shortPath(project.root)}` : ''} · PixelForge`;
+  }, [title, known, decide, choosing, project]);
   const shared = useMemo(() => ({ data, error, reload }), [data, error, reload]);
   return (
     <Shared value={shared}>
@@ -128,12 +138,18 @@ function Shell() {
             <img src="/icon.svg" alt="" width="20" height="20" />
             <span>PixelForge</span>
           </a>
+          {project && (
+            <a className="which" href={href('project', 'choose')} data-tip={project.root}>
+              <span className="cut">{project.name ?? shortPath(project.root)}</span>
+              <Icon name="updown" size={14} />
+            </a>
+          )}
           <nav aria-label="Main">
-            {(Object.keys(PAGES) as PageName[]).map((k) => (
+            {NAV.map((k) => (
               <a
                 key={k}
                 href={href(k)}
-                aria-current={known && k === route.page ? 'page' : undefined}
+                aria-current={known && k === (PART_OF[route.page as PageName] ?? route.page) ? 'page' : undefined}
                 data-tip={PAGES[k][0]}
                 data-tip-rail=""
               >
@@ -174,8 +190,15 @@ function Shell() {
               PixelForge was started again. Open the new link it printed to go on.
             </div>
           )}
-          {known ? (
-            <Guard key={route.page === 'settings' ? 'settings' : `${route.page}/${route.id}`}>
+          {!data ? (
+            <Frame title={known ? title : 'PixelForge'}>
+              {error ? <Problem error={error} retry={reload} /> : <Loading />}
+            </Frame>
+          ) : choosing ? (
+            <ChooseProject route={route} />
+          ) : known ? (
+            // Another project is another start: nothing of the one before may stay on the page.
+            <Guard key={`${project!.root} ${route.page === 'settings' ? 'settings' : `${route.page}/${route.id}`}`}>
               <Page route={route} />
             </Guard>
           ) : (
@@ -185,7 +208,6 @@ function Shell() {
               action={<LinkButton href="#/">Go to the overview</LinkButton>}
             />
           )}
-          {!data && error && route.page !== 'overview' && <Problem error={error} retry={reload} />}
         </main>
       </div>
     </Shared>

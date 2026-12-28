@@ -14,7 +14,10 @@ fn info(i: &RgbaImage) -> ImageInfo {
     ImageInfo { width: i.width(), height: i.height(), color_type: "rgba8".into(), has_transparency: false, icc_profile_bytes: None }
 }
 fn run(a: &RgbaImage, b: &RgbaImage, r: &[NamedRegion]) -> Report {
-    compare(a, b, (info(a), info(b)), r, &Options::default()).0
+    compare(a, b, (info(a), info(b)), r, &[], &Options::default()).0
+}
+fn shape(x: f64, y: f64, w: f64, h: f64, r: f64) -> Shape {
+    Shape { rect: Rect::new(x, y, w, h), radii: [r; 4], ellipse: false }
 }
 
 #[test]
@@ -128,11 +131,88 @@ fn files_round_trip_and_artifacts_are_written() {
     let (pa, pb) = (dir.join("a.png"), dir.join("b.png"));
     canvas(30, 30).save(&pa).unwrap();
     b.save(&pb).unwrap();
-    let (r, art) = compare_files(&pa, &pb, Some(&dir.join("out")), &[], &Options::default()).unwrap();
+    let (r, art) = compare_files(&pa, &pb, Some(&dir.join("out")), &[], &[], &Options::default()).unwrap();
     assert_eq!(r.exact.different_pixels, 100);
     let heat = image::open(art.unwrap().heatmap).unwrap().to_rgb8();
     assert_eq!(heat.get_pixel(1, 1)[0], 255);
     assert_eq!(heat.get_pixel(1, 1)[2], 0);
     assert!(matches!(load(&dir.join("missing.png")), Err(DiffError::Read(..))));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A card on white with a picture of `size` in it, whose corners are cut or not.
+fn card(picture: [u8; 3], round: bool, label: [u8; 3]) -> RgbaImage {
+    let mut i = canvas(200, 200);
+    fill(&mut i, 20, 20, 160, 100, picture);
+    if round {
+        for y in 0..200 {
+            for x in 0..200 {
+                let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                let (dx, dy) = ((36.0 - cx).max(cx - 164.0).max(0.0), (36.0 - cy).max(cy - 104.0).max(0.0));
+                if dx.hypot(dy) > 16.0 { i.put_pixel(x, y, Rgba([255; 4])); }
+            }
+        }
+    }
+    // A label with its own background, on top of the picture.
+    fill(&mut i, 40, 40, 40, 20, label);
+    i
+}
+
+#[test]
+fn an_area_that_is_left_out_is_in_no_number_and_hides_nothing_around_it() {
+    let picture = Area { within: vec![shape(20.0, 20.0, 160.0, 100.0, 16.0)], except: vec![shape(40.0, 40.0, 40.0, 20.0, 0.0)] };
+    let check = |b: &RgbaImage, ignore: &[Area]| {
+        let a = card([210, 214, 220], true, [20, 20, 20]);
+        let named = [("picture", Rect::new(20.0, 20.0, 160.0, 100.0)), ("label", Rect::new(40.0, 40.0, 40.0, 20.0)), ("middle", Rect::new(100.0, 70.0, 20.0, 20.0))]
+            .map(|(id, rect)| NamedRegion { id: id.into(), rect });
+        compare(&a, b, (info(&a), info(b)), &named, ignore, &Options::default()).0
+    };
+    let other = card([30, 120, 60], true, [20, 20, 20]);
+    assert!(check(&other, &[]).color.over_threshold_percent > 35.0);
+    let r = check(&other, std::slice::from_ref(&picture));
+    assert_eq!((r.exact.different_pixels, r.color.max_delta_e, r.mismatch_region_total, r.edges.similarity), (0, 0.0, 0, 1.0));
+    assert!(r.ssim > 0.9999, "{}", r.ssim);
+    // 160 by 100 and its edge, less the corners and the label.
+    assert!((36.0..40.0).contains(&r.ignored_percent), "{}", r.ignored_percent);
+    assert_eq!(r.exact.total_pixels, (40000.0 * (1.0 - r.ignored_percent / 100.0)).round() as usize);
+    // The label is still compared; what lies wholly in the area has no score.
+    let of = |r: &Report, id: &str| r.regions.iter().find(|x| x.id == id).map(|x| (x.over_threshold_percent.round() as i32, x.ignored_percent.round() as i32));
+    assert_eq!((of(&r, "middle"), of(&r, "label").map(|v| v.0)), (None, Some(0)));
+    let r = check(&card([30, 120, 60], true, [200, 20, 20]), std::slice::from_ref(&picture));
+    assert_eq!(of(&r, "label").map(|v| v.0), Some(100));
+    // Square corners where the design has round ones still show.
+    let r = check(&card([30, 120, 60], false, [20, 20, 20]), &[picture]);
+    assert_eq!(r.mismatch_region_total, 4);
+}
+
+#[test]
+fn shapes_have_the_outline_they_should() {
+    let count = |s: Shape| ignore::mask(&[Area { within: vec![s], except: vec![] }], 100, 100).unwrap().iter().filter(|v| **v).count() as f64;
+    // Each grows by one pixel on every side.
+    assert_eq!(count(shape(10.0, 10.0, 40.0, 20.0, 0.0)), 42.0 * 22.0);
+    let round = Shape { rect: Rect::new(10.0, 10.0, 60.0, 30.0), radii: [0.0; 4], ellipse: true };
+    assert!((count(round) - std::f64::consts::PI * 31.0 * 16.0).abs() < 20.0);
+    assert!(ignore::mask(&[Area { within: vec![], except: vec![] }], 10, 10).is_none());
+    // A parent that clips takes its part away.
+    let both = Area { within: vec![shape(0.0, 0.0, 50.0, 50.0, 0.0), shape(30.0, 0.0, 50.0, 100.0, 0.0)], except: vec![] };
+    assert_eq!(ignore::mask(&[both], 100, 100).unwrap().iter().filter(|v| **v).count(), 22 * 51);
+}
+
+#[test]
+fn a_sample_shows_the_shape_at_any_size() {
+    let dir = std::env::temp_dir().join(format!("pixelforge-sample-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Dark on the left, light on the right, once small and once large.
+    let path = dir.join("a.png");
+    RgbaImage::from_fn(60, 40, |x, y| if (x < 5 && y < 10) || (20..40).contains(&x) { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) }).save(&path).unwrap();
+    let at = |id: &str, x: f64, y: f64, width: f64, height: f64| NamedRegion { id: id.into(), rect: Rect { x, y, width, height } };
+    let got = sample(&path, &[at("small", 0.0, 0.0, 10.0, 10.0), at("large", 20.0, 0.0, 40.0, 40.0), at("outside", 60.0, 0.0, 10.0, 10.0), at("tiny", 0.0, 0.0, 1.0, 1.0)], 3, 2).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    // The middle cell holds half of each.
+    for g in &got[..2] {
+        let g = g.as_ref().unwrap();
+        assert!(g[0] == 0 && g[2] == 255 && (100..160).contains(&g[1]) && g[..3] == g[3..], "{g:?}");
+    }
+    assert_eq!(got[2], None);
+    assert_eq!(got[3].as_ref().unwrap(), &vec![0; 6]);
 }

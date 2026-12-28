@@ -21,5 +21,5 @@ export function htmlProject(root: string, extra: Record<string, string> = {}): v
 export async function generateFor(o: { root: string; designs: DesignSource; designId: string; nodeId: string; store?: Store } & Partial<GenerateInput>) {
   const files = new ProjectFiles(o.root);
   const graph = await o.designs.graph(o.designId);
-  return generate({ graph, files, profile: inspectProject(files), components: findComponents(files).components, tokens: findTokens(files), tokenReport: await graph.tokens(o.nodeId), mappings: new Map(), exportAssets: async () => new Map(), ...o });
+  return generate({ graph, files, profile: inspectProject(files), components: findComponents(files).components, tokens: findTokens(files), tokenReport: await graph.tokens(o.nodeId), fileKey: 'FILE', links: new Map(), exportAssets: async () => new Map(), ...o });
 }

@@ -107,7 +107,19 @@ const MARKS: Record<string, [string, IconName | null]> = {
   pending: ['warn', 'info'],
   medium: ['warn', 'warn'],
   proposed: ['warn', 'info'],
+  linked: ['good', 'check'],
+  automatic: ['good', 'check'],
+  incomplete: ['warn', 'warn'],
+  review: ['warn', 'info'],
+  broken: ['bad', 'warn'],
   interrupted: ['warn', 'info'],
+  working: ['info live', null],
+  idle: ['quiet', null],
+  ended: ['quiet', null],
+  done: ['good', 'check'],
+  matches: ['good', 'check'],
+  differs: ['bad', 'cross'],
+  look: ['warn', 'eye'],
 };
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /** A state as mark, colour and word, so that colour never carries it alone. */
@@ -315,6 +327,8 @@ export const useClock = () =>
     const t = setInterval(() => clock.set(Date.now()), 20_000);
     return () => clearInterval(t);
   }, []);
+/** The time, for what depends on how long ago something was. */
+export const useNow = (): number => clock.use();
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   const [n, u] = s < 60 ? [0, ''] : s < 3600 ? [s / 60, 'min'] : s < 86_400 ? [s / 3600, 'h'] : [s / 86_400, 'd'];

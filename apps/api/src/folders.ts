@@ -12,6 +12,9 @@ export interface Listing extends Folder { parent: string | null; /** Lies in a f
 const isFolder = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const describe = (path: string): Folder => ({ name: basename(path) || path, path, project: existsSync(join(path, 'package.json')) });
 
+/** Holds the home folder, so allowing it would allow nearly everything. */
+export const isWide = (path: string): boolean => { const home = homedir(); return path === home || home.startsWith(path.endsWith(sep) ? path : path + sep); };
+
 /** The folders inside a folder, so that a person can point at a project instead of typing its path.
  * Only names are read, and only for the dashboard: agents have no tool for this. With `near`, a path that does not exist gives its closest parent. */
 export function listFolders(config: Config, wanted: string, near = false): Listing {
@@ -36,7 +39,7 @@ export function listFolders(config: Config, wanted: string, near = false): Listi
   try { authorizeProject(path, config.projectRoots); } catch { allowed = false; }
   const places = [home, ...['Desktop', 'Documents', 'Developer', 'Projects'].map((n) => join(home, n)), ...config.projectRoots.map(fullPath)].filter((p, i, all) => all.indexOf(p) === i && isFolder(p));
   return {
-    ...describe(path), parent: dirname(path) === path ? null : dirname(path), allowed, wide: path === home || home.startsWith(path.endsWith(sep) ? path : path + sep),
+    ...describe(path), parent: dirname(path) === path ? null : dirname(path), allowed, wide: isWide(path),
     folders: names.slice(0, MAX_FOLDERS).map((n) => describe(join(path, n))), total: names.length,
     places: places.map((p) => ({ name: p === home ? 'Home' : basename(p) || p, path: p })),
   };

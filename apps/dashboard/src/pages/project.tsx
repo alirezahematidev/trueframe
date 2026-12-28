@@ -2,69 +2,55 @@ import type { ComponentInfo, ProjectProfile, ProjectToken } from '@pixelforge/pr
 import type { Page as Paged } from '@pixelforge/shared-types';
 import { useEffect, useState } from 'react';
 
-import { go, href, tool, useAction, useLoad, type Route } from '../api.ts';
-import { Button, LinkButton, Opener, SearchField } from '../controls.tsx';
-import { allowFolder, pickFolder } from '../folders.tsx';
-import { Icon } from '../icons.tsx';
-import { useOverview, type Overview } from '../overview-data.ts';
-import { Card, Empty, Facts, Loading, Notice, Page, Problem, shortPath } from '../ui.tsx';
+import { go, href, tool, useLive, useLoad } from '../api.ts';
+import { Button, LinkButton, SearchField } from '../controls.tsx';
+import { useOverview, useProject, type Overview } from '../overview-data.ts';
+import { remove } from '../remove.tsx';
+import { Card, Empty, Facts, Loading, Page, Problem, shortPath, When } from '../ui.tsx';
+import { SavedLinks } from './links.tsx';
 import { RunTable } from './overview.tsx';
 
-export function ProjectPage({ route }: { route: Route }) {
-  const project = route.query.get('p');
-  const { data: recent } = useOverview();
-  const field = (
-    <Opener
-      key={project}
-      start={project ?? ''}
-      check={(v) => (v.trim() ? undefined : 'Enter a folder')}
-      onOpen={(p) => go('project', null, { p })}
-      button="Inspect"
-      browse={(at) => pickFolder({ at, use: true })}
-      label="Project folder"
-      icon="project"
-      placeholder="/path/to/project"
-      options={
-        recent?.projects.map((p) => ({ value: p.root, label: p.name ?? shortPath(p.root), detail: p.root })) ?? []
-      }
-    />
-  );
-  if (!project)
-    return (
-      <Page title="Project">
-        <div className="empty big start">
-          <Icon name="project" size={24} />
-          <h2>Inspect a project</h2>
-          <p>See which framework, styles, components and tokens PixelForge finds in it. Nothing is changed.</p>
-          {field}
-          {!!recent?.projects.length && (
-            <ul className="list">
-              {recent.projects.slice(0, 6).map((p) => (
-                <li className="row" key={p.root}>
-                  <a className="cover" href={href('project', null, { p: p.root })} data-tip={p.root}>
-                    {p.name ?? shortPath(p.root)}
-                  </a>
-                  <span className="soft">{p.framework ?? 'unknown framework'}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Page>
-    );
+export function ProjectPage() {
+  const { root, name } = useProject();
+  const { data } = useOverview();
+  const [last, setLast] = useState<{ files: string[]; at: string }>();
+  useLive(['code'], (c) => {
+    if (c?.files.length) setLast({ files: c.files, at: new Date().toISOString() });
+  });
   return (
     <Page
-      title="Project"
+      title={name ?? shortPath(root)}
+      meta={
+        <span role="status" className="changed" data-tip={last?.files.slice(0, 12).join('\n')}>
+          <i className="pulse" />
+          {last ? (
+            <>
+              <span className="cut">
+                {last.files.length === 1 ? last.files[0]!.split('/').at(-1) : `${last.files.length} files`} changed
+              </span>
+              <When at={last.at} />
+            </>
+          ) : (
+            'Follows every change in its files'
+          )}
+        </span>
+      }
       actions={
         <>
-          {field}
-          <LinkButton kind="primary" icon="play" href={href('runs', 'new', { p: project })}>
+          <Button
+            kind="ghost"
+            icon="trash"
+            tip="Delete this project"
+            onClick={() => remove({ kind: 'project', id: root, name: name ?? shortPath(root) }, () => go('overview'))}
+          />
+          <LinkButton href={href('project', 'choose')}>Change project</LinkButton>
+          <LinkButton kind="primary" icon="play" href={href('runs', 'new')}>
             Build a design here
           </LinkButton>
         </>
       }
     >
-      <Profile key={project} project={project} runs={recent?.runs.filter((r) => r.project === project) ?? []} />
+      <Profile project={root} runs={data?.runs.filter((r) => r.project === root) ?? []} />
     </Page>
   );
 }
@@ -99,50 +85,27 @@ const more = (x: Paged<unknown> | undefined) =>
     </p>
   );
 function Profile({ project, runs }: { project: string; runs: Overview['runs'] }) {
-  const p = useLoad(project, () =>
-    tool<ProjectProfile & { componentCount: number; tokenCount: number; unreadableFiles: string[] }>(
-      'project_inspect',
-      { project },
-    ),
+  const p = useLoad(
+    project,
+    () =>
+      tool<ProjectProfile & { componentCount: number; tokenCount: number; unreadableFiles: string[] }>(
+        'project_inspect',
+        { project },
+      ),
+    { live: ['code'] },
   );
-  const act = useAction();
   const [typed, setName] = useState('');
   const name = useSettled(typed);
   const comps = useLoad(
     `c ${project} ${name}`,
     () => tool<Paged<ComponentInfo>>('project_list_components', { project, ...(name ? { name } : {}), limit: 100 }),
-    true,
+    { keep: true, live: ['code'] },
   );
   const tokens = useLoad(
     `t ${project} ${name}`,
     () => tool<Paged<ProjectToken>>('project_get_design_tokens', { project, ...(name ? { name } : {}), limit: 100 }),
-    true,
+    { keep: true, live: ['code'] },
   );
-  if (p.error?.code === 'project_not_allowed')
-    return (
-      <>
-        <Notice
-          tone="warn"
-          action={
-            <Button
-              kind="primary"
-              busy={act.busy}
-              onClick={() =>
-                void act.run(async () => {
-                  await allowFolder(project);
-                  for (const x of [p, comps, tokens]) x.reload();
-                })
-              }
-            >
-              Allow this folder
-            </Button>
-          }
-        >
-          PixelForge may not use {project} yet. Allowing it adds it to the project folders in the settings.
-        </Notice>
-        <Problem error={act.error} />
-      </>
-    );
   if (!p.data)
     return p.error ? <Problem error={p.error} retry={p.reload} /> : <Loading rows={6} label="Reading the project…" />;
   const d = p.data;
@@ -164,8 +127,9 @@ function Profile({ project, runs }: { project: string; runs: Overview['runs'] })
   const unsure = [...d.uncertainties, ...d.unreadableFiles.map((f) => `${f} could not be read`)];
   return (
     <>
+      <Problem error={p.error} retry={p.reload} />
       <div className="columns">
-        <Card flush title={<span className="wrap">{d.name ?? shortPath(d.root)}</span>}>
+        <Card flush title="What was found">
           <div className="list stack-3" role="table" aria-label="What was found">
             <div className="row" role="row">
               <span role="cell" className="soft">
@@ -215,6 +179,13 @@ function Profile({ project, runs }: { project: string; runs: Overview['runs'] })
           )}
         </div>
       </div>
+      <SavedLinks
+        action={
+          <LinkButton small href={href('links', 'choose')}>
+            Link components
+          </LinkButton>
+        }
+      />
       <div className="filter-row">
         <SearchField label="Filter components and tokens" value={typed} onChange={setName} />
       </div>
@@ -229,7 +200,7 @@ function Profile({ project, runs }: { project: string; runs: Overview['runs'] })
         >
           <Problem error={comps.error} />
           {comps.data?.items.length ? (
-            <ul className={`list tall${comps.loading ? ' stale' : ''}`}>
+            <ul className={`list tall${comps.stale ? ' stale' : ''}`}>
               {comps.data.items.map((c) => (
                 <li className="row two" key={c.file + c.name}>
                   <div>
@@ -268,7 +239,7 @@ function Profile({ project, runs }: { project: string; runs: Overview['runs'] })
         >
           <Problem error={tokens.error} />
           {tokens.data?.items.length ? (
-            <ul className={`list tall${tokens.loading ? ' stale' : ''}`}>
+            <ul className={`list tall${tokens.stale ? ' stale' : ''}`}>
               {tokens.data.items.map((t) => (
                 <li className="row token" key={`${t.file}${t.scope}${t.name}`}>
                   <i

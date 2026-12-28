@@ -1,8 +1,10 @@
 import type { describeRun } from '@pixelforge/agent-workflows';
 import type { Finding } from '@pixelforge/visual-testing';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { get, go, href, post, put, tool, useAction, useEvents, useLoad, type Route, type RunEvent } from '../api.ts';
+import { Attempts } from '../behaviour.tsx';
+import { InProject } from '../choose.tsx';
 import {
   Button,
   Cards,
@@ -15,10 +17,11 @@ import {
   Switch,
   TextField,
 } from '../controls.tsx';
-import { pickFolder } from '../folders.tsx';
+import { FrameChoice, framesIn, type Choice } from '../frames.tsx';
 import { Icon } from '../icons.tsx';
 import { ask, toast } from '../overlay.tsx';
-import { STAGES, useOverview } from '../overview-data.ts';
+import { STAGES, useOverview, useProject } from '../overview-data.ts';
+import { remove } from '../remove.tsx';
 import {
   Card,
   Empty,
@@ -34,13 +37,14 @@ import {
   When,
   type Pictures,
 } from '../ui.tsx';
+import { AgentRun } from './agent-run.tsx';
 import { RunTable } from './overview.tsx';
 import type { State } from './settings.tsx';
 
-type Run = ReturnType<typeof describeRun> & { events: RunEvent[]; pictures: Pictures | null };
+export type Run = ReturnType<typeof describeRun> & { events: RunEvent[]; pictures: Pictures | null };
 
 export function RunsPage({ route }: { route: Route }) {
-  if (route.id === 'new') return <NewRun query={route.query} />;
+  if (route.id === 'new') return <NewRun key={route.query.toString()} query={route.query} />;
   if (route.id) return <RunView key={route.id} id={route.id} />;
   return <RunList />;
 }
@@ -61,7 +65,8 @@ function RunList() {
           </section>
         ) : (
           <Empty icon="runs" title="No workflow yet" action={start}>
-            A workflow turns a Figma frame into a component of your project, compares the two and corrects what differs.
+            Give the Figma link of a feature to your agent, and its work appears here while it happens. Or start a
+            workflow that builds a frame, compares it with Figma and corrects what differs.
           </Empty>
         )
       ) : (
@@ -87,6 +92,20 @@ export function linkError(v: string, frame: boolean): string | undefined {
     ? 'This link is to a whole file. Select one frame in Figma and use "Copy link to selection".'
     : undefined;
 }
+const WORST = ['high', 'medium', 'low'];
+const rank = (severity: string) => WORST.indexOf(severity);
+/** What is left, by the element it is about, the worst first. Differences with the same cause share its explanation. */
+function byElement(unfixed: Run['unfixed']) {
+  const all = new Map<string, { id: string; name: string; severity: string; reasons: Map<string, string[]> }>();
+  for (const u of unfixed) {
+    const id = u.nodeId ?? '';
+    const e = all.get(id) ?? { id, name: u.name || 'The page', severity: u.severity, reasons: new Map() };
+    if (rank(u.severity) < rank(e.severity)) e.severity = u.severity;
+    e.reasons.set(u.reason, [...new Set([...(e.reasons.get(u.reason) ?? []), u.suggestion])]);
+    all.set(id, e);
+  }
+  return [...all.values()].toSorted((a, b) => rank(a.severity) - rank(b.severity));
+}
 const MODES = [
   {
     value: 'generate',
@@ -96,7 +115,7 @@ const MODES = [
   {
     value: 'existing',
     label: 'Check a page that exists',
-    detail: 'Compares a running page with the frame and corrects its styles.',
+    detail: 'Compares a running page with the frame, and corrects code that has the design’s node names.',
   },
 ] as const;
 const STYLES = [
@@ -106,16 +125,23 @@ const STYLES = [
   { value: 'tailwind', label: 'Tailwind' },
 ] as const;
 
+const IMAGES = [
+  { value: '', label: 'By default' },
+  { value: 'placeholder', label: 'May differ from the design' },
+  { value: 'exact', label: 'Must be the design’s' },
+] as const;
+
 const t = (x: string) => x.trim() || undefined;
 function NewRun({ query }: { query: URLSearchParams }) {
   const act = useAction();
   const { data: recent } = useOverview();
-  const settings = useLoad('settings', () => get<State>('/api/settings'));
+  const project = useProject();
+  const settings = useLoad('settings', () => get<State>('/api/settings'), { live: ['settings'] });
   const form = useRef<HTMLFormElement>(null);
   const [tried, setTried] = useState(false);
+  const [choice, setChoice] = useState<{ of: string; frames: Choice[] }>();
   const [v, set] = useState({
     design: query.get('d') ?? '',
-    project: query.get('p') ?? '',
     mode: 'generate' as 'generate' | 'existing',
     url: '',
     rootSelector: '',
@@ -124,7 +150,9 @@ function NewRun({ query }: { query: URLSearchParams }) {
     styling: '' as (typeof STYLES)[number]['value'],
     maxIterations: '',
     scale: '',
+    images: '' as (typeof IMAGES)[number]['value'],
     keepPreview: false,
+    keepMarkers: false,
     useModel: false,
   });
   const on =
@@ -133,14 +161,12 @@ function NewRun({ query }: { query: URLSearchParams }) {
       set((o) => ({ ...o, [k]: x }));
   const s = settings.data;
   const may = (p: string) => s?.effective.permissions.includes(p) ?? true;
-  const framework = recent?.projects.find((p) => p.root === v.project.trim())?.framework;
   const missing = [
     ...(may('write') ? [] : ['write']),
-    ...(v.mode === 'generate' && framework && framework !== 'HTML' && !may('run') ? ['run'] : []),
+    ...(v.mode === 'generate' && project.framework && project.framework !== 'HTML' && !may('run') ? ['run'] : []),
   ];
   const errors: Partial<Record<keyof typeof v, string | undefined>> = {
     design: linkError(v.design, true),
-    project: v.project.trim() ? undefined : 'Enter the folder of the project',
     maxIterations: numberError(v.maxIterations, { min: 0, max: 50, whole: true, optional: true }),
     scale: numberError(v.scale, { min: 0.5, max: 4, optional: true }),
     ...(v.mode === 'existing'
@@ -167,16 +193,28 @@ function NewRun({ query }: { query: URLSearchParams }) {
       return;
     }
     void act.run(async () => {
+      const frames = await framesIn(v.design.trim());
+      if (frames) {
+        setChoice({ of: v.design, frames });
+        return;
+      }
       const own =
         v.mode === 'existing'
           ? { url: t(v.url), rootSelector: t(v.rootSelector) }
-          : { name: t(v.name), directory: t(v.directory), styling: v.styling || undefined, keepPreview: v.keepPreview };
+          : {
+              name: t(v.name),
+              directory: t(v.directory),
+              styling: v.styling || undefined,
+              keepPreview: v.keepPreview,
+              keepMarkers: v.keepMarkers,
+            };
       const r = await tool<Run>('implementation_run_workflow', {
         design: v.design.trim(),
-        project: v.project.trim(),
+        project: project.root,
         mode: v.mode,
         waitSeconds: 0,
         useModel: v.useModel,
+        images: v.images || undefined,
         ...own,
         ...(t(v.maxIterations) ? { maxIterations: Number(v.maxIterations) } : {}),
         ...(t(v.scale) ? { scale: Number(v.scale) } : {}),
@@ -186,13 +224,15 @@ function NewRun({ query }: { query: URLSearchParams }) {
   };
   const allow = () =>
     void act.run(async () => {
-      await put('/api/settings', { permissions: [...new Set([...s!.effective.permissions, ...missing])] });
+      if (locked) await post('/api/settings/accept', { grants: asked.map((a) => a.grant) });
+      else await put('/api/settings', { permissions: [...new Set([...s!.effective.permissions, ...missing])] });
       settings.reload();
       toast('Allowed. You can change this in the settings.');
     });
-  const locked = s?.locked.includes('permissions');
+  const locked = s?.fixed['permissions'];
+  const asked = s?.asks.filter((a) => missing.some((m) => a.grant === `permission:${m}`)) ?? [];
   return (
-    <Page narrow title="New workflow" back={{ href: href('runs'), label: 'Workflows' }}>
+    <Page narrow title="New workflow" back={{ href: href('runs'), label: 'Workflows' }} meta={<InProject />}>
       <form
         ref={form}
         className="stack"
@@ -218,31 +258,14 @@ function NewRun({ query }: { query: URLSearchParams }) {
                 recent?.designs.filter((d) => d.nodeId).map((d) => ({ value: d.id, label: d.name, detail: d.id })) ?? []
               }
             />
-            <Combobox
-              label="Project folder"
-              icon="project"
-              value={v.project}
-              onChange={on('project')}
-              error={say('project')}
-              placeholder="/path/to/project"
-              action={
-                <Button
-                  small
-                  kind="ghost"
-                  onClick={() =>
-                    void pickFolder({ at: v.project, use: true }).then((x) => {
-                      if (x) on('project')(x);
-                    })
-                  }
-                >
-                  Browse…
-                </Button>
-              }
-              options={
-                recent?.projects.map((p) => ({ value: p.root, label: p.name ?? shortPath(p.root), detail: p.root })) ??
-                []
-              }
-            />
+            {choice?.of === v.design && (
+              <div className="choose inset" role="group" aria-label="Choose a frame">
+                <p>
+                  <b>This link is to a whole page.</b> Choose the frame to build.
+                </p>
+                <FrameChoice frames={choice.frames} onPick={on('design')} />
+              </div>
+            )}
             {v.mode === 'existing' ? (
               <div className="fields">
                 <TextField
@@ -303,12 +326,31 @@ function NewRun({ query }: { query: URLSearchParams }) {
                     error={say('scale')}
                   />
                 </div>
+                <Select
+                  label="Pictures on the page"
+                  hint={
+                    v.images === 'exact' || (!v.images && v.mode === 'generate')
+                      ? 'Every picture is compared with the design’s, pixel by pixel.'
+                      : 'Where the page shows another picture, its place, size and shape are judged, not what it shows.'
+                  }
+                  options={IMAGES}
+                  value={v.images}
+                  onChange={on('images')}
+                />
                 {v.mode === 'generate' && (
                   <Switch
                     label="Keep the preview page"
                     hint="A temporary page shows the component while it is checked. It is removed at the end."
                     checked={v.keepPreview}
                     onChange={on('keepPreview')}
+                  />
+                )}
+                {v.mode === 'generate' && (
+                  <Switch
+                    label="Keep the design’s node names in the code"
+                    hint="They say which element stands for which layer. Keep them only to compare the code again later."
+                    checked={v.keepMarkers}
+                    onChange={on('keepMarkers')}
                   />
                 )}
                 <Switch
@@ -334,7 +376,7 @@ function NewRun({ query }: { query: URLSearchParams }) {
           <Notice
             tone="warn"
             action={
-              !locked && (
+              (!locked || asked.length === missing.length) && (
                 <Button small busy={act.busy} onClick={allow}>
                   Allow
                 </Button>
@@ -345,8 +387,10 @@ function NewRun({ query }: { query: URLSearchParams }) {
               PixelForge may not {missing.map((m) => (m === 'write' ? 'write files' : 'run projects')).join(' or ')} yet
             </strong>
             <span>
-              {locked
-                ? 'An environment variable decides this. Change it where PixelForge is started.'
+              {locked && asked.length < missing.length
+                ? locked === 'file'
+                  ? 'pixelforge.config.json decides this. Add it to the permissions there.'
+                  : 'An environment variable decides this. Change it where PixelForge is started.'
                 : missing.includes('run')
                   ? 'The workflow writes in your project and starts its own dev script.'
                   : 'The workflow writes in your project. Every change can be undone.'}
@@ -358,6 +402,9 @@ function NewRun({ query }: { query: URLSearchParams }) {
           <Button kind="primary" type="submit" icon="play" busy={act.busy} disabled={missing.length > 0}>
             Start
           </Button>
+          {v.mode === 'generate' && !errors.design && (
+            <LinkButton href={href('links', null, { d: v.design.trim() })}>Check its components</LinkButton>
+          )}
           <LinkButton kind="ghost" href={href('runs')}>
             Cancel
           </LinkButton>
@@ -368,17 +415,32 @@ function NewRun({ query }: { query: URLSearchParams }) {
 }
 
 function RunView({ id }: { id: string }) {
-  const { data: r, error, reload } = useLoad(id, () => get<Run>(`/api/run/${id}`));
+  const { data: r, error, reload } = useLoad(id, () => get<Run>(`/api/run/${id}`), { live: ['runs', 'agents'] });
   const { data: shared } = useOverview();
+  const { root } = useProject();
   const act = useAction();
   useEvents(reload, id);
   const back = { href: href('runs'), label: 'Workflows' };
+  // Deleted here, in another window or by an agent.
+  if (error?.code === 'run_not_found')
+    return (
+      <Page title="Workflow" back={back}>
+        <Empty
+          icon="runs"
+          title="This workflow was deleted"
+          action={<LinkButton href={href('runs')}>All workflows</LinkButton>}
+        >
+          The code it wrote is still in your project.
+        </Empty>
+      </Page>
+    );
   if (!r)
     return (
       <Page title="Workflow" back={back}>
         {error ? <Problem error={error} retry={reload} /> : <Loading />}
       </Page>
     );
+  if (r.agent) return <AgentRun r={r} agent={r.agent} error={error} reload={reload} />;
   const live = r.status === 'running' && !r.interrupted;
   const pending = r.approvals.filter((a) => a.status === 'pending');
   const approved = r.approvals.filter((a) => a.status === 'approved').length;
@@ -424,16 +486,16 @@ function RunView({ id }: { id: string }) {
     if (yes)
       say('Everything was undone', async () => {
         // The last change first: each one lies on top of the one before.
-        for (const c of kept.toReversed()) await tool('implementation_rollback', { checkpoint: c.checkpoint });
-        await tool('implementation_rollback', { checkpoint: r.checkpoint });
+        for (const checkpoint of r.undo) await tool('implementation_rollback', { checkpoint });
       });
   };
   const project = String(r.input['project'] ?? '');
   const design = r.designId ?? String(r.input['design'] ?? '');
   const compare = r.reportId && href('compare', r.reportId, { r: id });
+  const title = r.component?.name ?? shared?.designs.find((d) => d.id === r.designId)?.name ?? 'Check of a page';
   return (
     <Page
-      title={r.component?.name ?? shared?.designs.find((d) => d.id === r.designId)?.name ?? 'Check of a page'}
+      title={title}
       back={back}
       status={<Status value={r.interrupted ? 'interrupted' : r.status} />}
       meta={
@@ -442,10 +504,11 @@ function RunView({ id }: { id: string }) {
             <Icon name="design" size={14} />
             Design
           </a>
-          <a href={href('project', null, { p: project })} data-tip={project}>
-            <Icon name="project" size={14} />
-            <span className="cut">{shortPath(project)}</span>
-          </a>
+          {project !== root && (
+            <span className="cut" data-tip={project}>
+              in {shortPath(project)}
+            </span>
+          )}
           <span>
             started <When at={r.createdAt} />
           </span>
@@ -453,6 +516,12 @@ function RunView({ id }: { id: string }) {
       }
       actions={
         <>
+          <Button
+            kind="ghost"
+            icon="trash"
+            tip="Delete this workflow"
+            onClick={() => remove({ kind: 'run', id, name: title, live }, () => go('runs'))}
+          />
           {live && (
             <Button
               icon="stop"
@@ -610,13 +679,23 @@ function RunView({ id }: { id: string }) {
                   />
                 </p>
               )}
-              {r.checkpoint && !live && (
+              {!!r.projectCheck?.errors?.length && (
+                <ul className="paths">
+                  {r.projectCheck.errors.slice(0, 8).map((e) => (
+                    <li key={`${e.file} ${e.line} ${e.column} ${e.message}`}>
+                      {e.file.split('/').pop()}:{e.line} {e.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {r.undo.length > 0 && !live && (
                 <Button small kind="danger" icon="undo" busy={act.busy} onClick={() => void undo()}>
                   Undo everything
                 </Button>
               )}
             </Card>
           )}
+          <Attempts written={r.component?.behaviour ?? []} checks={r.interactions?.checks ?? null} />
           <Card title="Corrections">
             {r.corrections.length ? (
               <ol className="steps">
@@ -652,12 +731,21 @@ function RunView({ id }: { id: string }) {
           </Card>
           {r.unfixed.length > 0 && (
             <Card title="Left to fix">
-              <ul className="notes">
-                {r.unfixed.map((u) => (
-                  <li key={u.key}>
-                    <Status value={u.severity} />
-                    <p>{u.suggestion}</p>
-                    <small>Not fixed: {u.reason}</small>
+              <ul className="left">
+                {byElement(r.unfixed).map((e) => (
+                  <li key={e.id}>
+                    <div>
+                      <b dir="auto">{e.name}</b>
+                      <Status value={e.severity} />
+                    </div>
+                    {[...e.reasons].map(([reason, wanted]) => (
+                      <Fragment key={reason}>
+                        {wanted.map((w) => (
+                          <p key={w}>{w}</p>
+                        ))}
+                        <small>Not fixed: {reason}</small>
+                      </Fragment>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -691,8 +779,18 @@ function RunView({ id }: { id: string }) {
 }
 const plainValue = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 
-function Steps({ stage, status, live }: { stage: string; status: string; live: boolean }) {
-  const at = STAGES.indexOf(stage);
+export function Steps({
+  stage,
+  status,
+  live,
+  of = STAGES,
+}: {
+  stage: string;
+  status: string;
+  live: boolean;
+  of?: string[];
+}) {
+  const at = of.indexOf(stage);
   const state = (i: number) =>
     i < at || status === 'completed'
       ? 'done'
@@ -706,7 +804,7 @@ function Steps({ stage, status, live }: { stage: string; status: string; live: b
   return (
     <>
       <ol className="stages" aria-label="Steps">
-        {STAGES.map((s, i) => (
+        {of.map((s, i) => (
           <li key={s} className={state(i)} aria-current={i === at ? 'step' : undefined}>
             <i aria-hidden="true">
               {state(i) === 'done' ? (
@@ -722,7 +820,7 @@ function Steps({ stage, status, live }: { stage: string; status: string; live: b
         ))}
       </ol>
       <p className="stage-line" aria-hidden="true">
-        {status === 'completed' ? 'All steps done' : `Step ${at + 1} of ${STAGES.length}: ${stage}`}
+        {status === 'completed' ? 'All steps done' : `Step ${at + 1} of ${of.length}: ${stage}`}
       </p>
     </>
   );
@@ -738,7 +836,7 @@ const KINDS = [
   { value: 'approval', label: 'Approvals' },
 ] as const;
 /** What happened, step by step. Follows new lines while its end is in view. */
-function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
+export function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
   const [kind, setKind] = useState<(typeof KINDS)[number]['value']>('');
   const box = useRef<HTMLOListElement>(null);
   const shown = useMemo(() => events.filter((e) => !kind || e.kind === kind), [events, kind]);

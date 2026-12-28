@@ -44,15 +44,15 @@ describe('capture', () => {
     expect(await h.core.imageInfo(a.path)).toMatchObject({ width: 624, height: 320 });
     expect(c.elements[0]).toMatchObject({ rect: { x: 0, y: 0, width: 312, height: 160 } });
   });
-  test("Next.js's badge is not part of the page, but its error dialog is", async () => {
+  test("Next.js's badge and its error dialog are not part of the page, and an error is told in words", async () => {
     const portal = (inside: string) => `<!doctype html><body style="margin:0;background:#fff"><nextjs-portal></nextjs-portal><script>document.querySelector('nextjs-portal').attachShadow({ mode: 'open' }).innerHTML = '${inside}'</script>`;
     const box = '<div style="position:fixed;inset:0;background:#000"';
-    Object.assign(h.app.pages, { '/plain': '<!doctype html><body style="margin:0;background:#fff">', '/badge': portal(`${box}></div>`), '/dialog': portal(`${box} data-nextjs-dialog></div>`) });
+    Object.assign(h.app.pages, { '/plain': '<!doctype html><body style="margin:0;background:#fff">', '/badge': portal(`${box}></div>`), '/dialog': portal(`${box} data-nextjs-dialog><b id="nextjs__container_errors_label">Runtime Error</b><i id="nextjs__container_errors_desc">No network</i></div>`) });
     const [plain, badge, dialog] = await Promise.all(['plain', 'badge', 'dialog'].map((p) => h.browser.capture({ url: `${h.app.url}/${p}`, width: 40, height: 40 })));
     expect(Buffer.from(badge!.png).equals(plain!.png)).toBe(true);
     expect(badge!.warnings).toEqual([expect.stringContaining('badge was hidden')]);
-    expect(Buffer.from(dialog!.png).equals(plain!.png)).toBe(false);
-    expect(dialog!.warnings).toEqual([expect.stringContaining('error dialog')]);
+    expect(Buffer.from(dialog!.png).equals(plain!.png)).toBe(true);
+    expect(dialog!.warnings).toEqual([expect.stringContaining('(Runtime Error: No network)')]);
   });
   test('refuses to leave this machine', async () => {
     await expect(h.browser.capture({ url: 'https://example.com', width: 10, height: 10 })).rejects.toMatchObject({ code: 'blocked_url' });

@@ -1,7 +1,8 @@
 # The Figma plugin
 
 It sends the selected frame to PixelForge on the same computer, with its variables, which
-Figma's REST API gives to Enterprise plans only.
+Figma's REST API gives to Enterprise plans only, and its animations, which that API does not
+give at all.
 
 1. Run `pnpm build:plugin`. An installed package already contains it, in `figma-plugin/`.
 2. In the Figma desktop app: Plugins, Development, Import plugin from manifest, and choose

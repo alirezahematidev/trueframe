@@ -1,11 +1,12 @@
 import type { Rect } from '@pixelforge/shared-types';
 import type { Baseline, Iteration } from '@pixelforge/storage';
-import type { Finding, FrameReport } from '@pixelforge/visual-testing';
+import type { Finding, FrameReport, Picture, PictureReport } from '@pixelforge/visual-testing';
 import { useEffect, useMemo, useState } from 'react';
 
 import { artifactUrl, get, go, href, post, useAction, useLoad, type Route } from '../api.ts';
 import { History } from '../chart.tsx';
 import { Button, LinkButton, Segmented, Tabs } from '../controls.tsx';
+import { Icon } from '../icons.tsx';
 import { ask, Dialog, toast } from '../overlay.tsx';
 import { useOverview } from '../overview-data.ts';
 import { compareRegion, pixelAt, Stage, usePixels, type Box } from '../stage.tsx';
@@ -62,7 +63,7 @@ export function ComparePage({ route }: { route: Route }) {
 }
 function Reports() {
   const { data, error, reload } = useOverview();
-  const baselines = useLoad('baselines', () => get<Baseline[]>('/api/baselines'));
+  const baselines = useLoad('baselines', () => get<Baseline[]>('/api/baselines'), { live: ['baselines'] });
   return (
     <Page title="Comparisons">
       <Problem error={error} retry={reload} />
@@ -203,7 +204,7 @@ function Baselines({
 }
 
 function Comparison({ id, route }: { id: string; route: Route }) {
-  const { data: r, error, reload } = useLoad(id, () => get<Report>(`/api/report/${id}`));
+  const { data: r, error, reload } = useLoad(id, () => get<Report>(`/api/report/${id}`), { live: ['sessions'] });
   const [view, setView] = useState<View>('actual');
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -346,14 +347,18 @@ function Comparison({ id, route }: { id: string; route: Route }) {
           <Tabs label="Details" panel="side" options={sides} value={side} onChange={setSide} />
           <div id="side" role="tabpanel">
             {side === 'findings' && (
-              <Findings
-                items={r.findings}
-                active={active}
-                onPick={(f) => {
-                  setActive(f.id === active ? null : f.id);
-                }}
-                onNode={select}
-              />
+              <>
+                <NotJudged of={r.pictures} />
+                <Findings
+                  items={r.findings}
+                  active={active}
+                  onPick={(f) => {
+                    setActive(f.id === active ? null : f.id);
+                  }}
+                  onNode={select}
+                />
+                <Pictures of={r.pictures} onNode={select} />
+              </>
             )}
             {side === 'node' &&
               (node ? (
@@ -377,6 +382,13 @@ function Comparison({ id, route }: { id: string; route: Route }) {
                   </Section>
                   {score && (
                     <Section title="Differences in its area">
+                      {score.ignoredPercent > 0 && (
+                        <p className="field-hint">
+                          {score.ignoredPercent >= 100
+                            ? 'Not judged, because a picture that may differ covers it.'
+                            : `${percent(score.ignoredPercent, 0)} of it is covered by a picture that may differ. These numbers are about the rest.`}
+                        </p>
+                      )}
                       <Facts
                         of={{
                           'visibly different': percent(score.overThresholdPercent),
@@ -523,10 +535,57 @@ function Findings({
     </ul>
   );
 }
+const SHOWS: Record<Picture['status'], [string, string]> = {
+  same: ['pass', 'same picture'],
+  different: ['', 'other picture'],
+  missing: ['fail', 'no picture'],
+  broken: ['fail', 'did not load'],
+};
+/** A result must not look better than it is: what no number covers is said before the numbers. */
+function NotJudged({ of }: { of: PictureReport | undefined }) {
+  const other = of?.items.filter((p) => p.status === 'different').length ?? 0;
+  if (!of?.whole) return null;
+  return (
+    <div className="notice info left-out">
+      <Icon name="image" />
+      <div>
+        <strong>
+          {other === 1 ? 'One picture is' : `${other} pictures are`} not the design’s, {percent(of.ignoredPercent, 1)}{' '}
+          of the frame
+        </strong>
+        <span>
+          Place, size and shape were judged. The pixels in {other === 1 ? 'it' : 'them'} were not. With{' '}
+          {other === 1 ? 'it' : 'them'}, {percent(of.whole.visibleDifferencePercent)} visibly differs.
+        </span>
+      </div>
+    </div>
+  );
+}
+function Pictures({ of, onNode }: { of: PictureReport | undefined; onNode: (id: string) => void }) {
+  if (!of?.items.length) return null;
+  return (
+    <Section title={`Pictures (${of.items.length})`}>
+      <ul className="shown">
+        {of.items.map((p) => (
+          <li key={p.nodeId}>
+            <button type="button" className="link" dir="auto" onClick={() => onNode(p.nodeId)}>
+              {p.name}
+            </button>
+            <Status
+              value={p.stretched ? 'fail' : SHOWS[p.status][0] || 'other'}
+              label={p.stretched ? 'stretched' : SHOWS[p.status][1]}
+            />
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
 function Metrics({ r }: { r: Report }) {
   const { image: i, accuracy: a } = r;
   return (
     <>
+      <NotJudged of={r.pictures} />
       <Section title="What decides the verdict">
         <ul className="criteria">
           {r.verdict.criteria.map((c) => (
@@ -570,7 +629,7 @@ function Metrics({ r }: { r: Report }) {
         <Facts
           of={{
             SSIM: i.ssim,
-            'multi-scale SSIM': i.msSsim ?? 'image too small',
+            'multi-scale SSIM': i.msSsim ?? (i.ignoredPercent ? 'not measured with parts left out' : 'image too small'),
             'edges found': percent(i.edges.recall * 100, 1),
             'edges that belong': percent(i.edges.precision * 100, 1),
           }}

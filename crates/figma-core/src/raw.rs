@@ -335,4 +335,7 @@ pub struct VariablesMeta {
     pub variables: BTreeMap<String, Variable>,
     #[serde(default)]
     pub variable_collections: BTreeMap<String, VariableCollection>,
+    /// Set by PixelForge, not Figma: variables a source knows of but could not name, and why.
+    #[serde(default)]
+    pub pixelforge_unnamed: BTreeMap<String, String>,
 }

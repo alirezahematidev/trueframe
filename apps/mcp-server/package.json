@@ -6,6 +6,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@pixelforge/platform": "workspace:*",
+    "@pixelforge/shared-types": "workspace:*",
     "zod": "^4.6.7"
   },
   "bin": {

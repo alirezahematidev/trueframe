@@ -11,7 +11,9 @@
     "format:check": "oxfmt --check 'src/**/*.{ts,tsx}' vite.config.ts"
   },
   "dependencies": {
+    "@pixelforge/project-analyzer": "workspace:*",
     "@pixelforge/shared-types": "workspace:*",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -19,7 +21,6 @@
     "@pixelforge/agent-workflows": "workspace:*",
     "@pixelforge/api": "workspace:*",
     "@pixelforge/platform": "workspace:*",
-    "@pixelforge/project-analyzer": "workspace:*",
     "@pixelforge/storage": "workspace:*",
     "@pixelforge/visual-testing": "workspace:*",
     "@types/react": "^19.3.0",

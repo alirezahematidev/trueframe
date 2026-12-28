@@ -1,5 +1,5 @@
 import type { ElementNode } from '@pixelforge/code-generator';
-import { ProjectFiles } from '@pixelforge/project-analyzer';
+import { ProjectFiles, type TailwindTheme } from '@pixelforge/project-analyzer';
 import { PixelForgeError } from '@pixelforge/shared-types';
 import type { Store } from '@pixelforge/storage';
 import { compareIterations, type Finding, type FrameReport, type IterationSummary, type Progress } from '@pixelforge/visual-testing';
@@ -42,10 +42,13 @@ export class DraftSources implements SourceSet {
 const own = {
   color: ['color'], 'background-color': ['background-color'], 'border-width': ['border-width', 'border-style', 'border-color', 'outline', 'outline-offset', 'box-shadow'], 'border-color': ['border-color', 'outline'],
   'box-shadow': ['box-shadow'], 'border-radius': ['border-radius'], opacity: ['opacity'], 'font-family': ['font-family'], 'font-size': ['font-size'], 'font-weight': ['font-weight'], 'letter-spacing': ['letter-spacing'],
-  'line-height': ['line-height'], padding: ['padding', 'box-sizing'], gap: ['gap'], width: ['width', 'min-width', 'max-width', 'flex', 'flex-shrink', 'align-self', 'box-sizing', 'white-space'],
+  'line-height': ['line-height'], padding: ['padding', 'box-sizing'], gap: ['gap'], width: ['width', 'min-width', 'max-width', 'flex', 'flex-shrink', 'align-self', 'box-sizing', 'white-space', 'inset', 'right'],
   height: ['height', 'min-height', 'max-height', 'flex', 'flex-shrink', 'align-self', 'box-sizing', 'aspect-ratio'],
-  position: ['position', 'left', 'top', 'right', 'bottom', 'margin', 'align-self', 'transform', 'transform-origin'],
+  position: ['position', 'inset', 'left', 'top', 'right', 'bottom', 'margin', 'align-self', 'transform', 'transform-origin'],
 } as Record<string, string[]>;
+const ownBusiness = (name: string) => ({ reason: `it is drawn by the project's own ${name}, which is not changed for one page` });
+/** Finished code has these names only if the run was told to keep them. */
+const untagged = (id: string) => ({ reason: `the code does not say which element shows ${id}, so it was not edited. A run that keeps the design's node names (data-pixelforge-node="${id}") leaves that in` });
 const ARRANGES = ['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap', 'padding', 'position', 'box-sizing', 'direction'];
 /** What to write when the design has no such declaration but the page shows one. */
 const NEUTRAL: Record<string, string> = {
@@ -54,7 +57,9 @@ const NEUTRAL: Record<string, string> = {
 
 export class Corrector {
   readonly #byNode = new Map<string, { el: ElementNode; parent: ElementNode | null }>();
-  constructor(canonical: ElementNode) {
+  readonly #theme: TailwindTheme | null;
+  constructor(canonical: ElementNode, theme: TailwindTheme | null = null) {
+    this.#theme = theme;
     const visit = (el: ElementNode, parent: ElementNode | null) => {
       for (const id of el.ids) if (!this.#byNode.has(id)) this.#byNode.set(id, { el, parent });
       for (const c of el.children) if (typeof c === 'object') visit(c, el);
@@ -68,8 +73,14 @@ export class Corrector {
    */
   options(f: Finding): ((draft: SourceSet) => string[] | { reason: string })[] {
     const at = f.nodeId ? this.#byNode.get(f.nodeId) : undefined;
-    if (!at) return [];
-    if (at.el.component) return [() => ({ reason: `it is drawn by the project's own ${at.el.component!.name}, which is not changed for one page` })];
+    if (!at) {
+      // A layer of an instance carries the id of that instance in its own.
+      const within = f.nodeId && [...this.#byNode].find(([id, x]) => x.el.component && f.nodeId!.startsWith(`${id.startsWith('I') ? id : `I${id}`};`))?.[1].el.component;
+      return within ? [() => ownBusiness(within.name)] : [];
+    }
+    // Where it stands is the page's business, and only what it looks like is its own.
+    const placed = f.property === 'position' || (f.property === 'width' && at.el.css['width'] !== undefined);
+    if (at.el.component && !(placed && Object.keys(at.el.css).length)) return [() => ownBusiness(at.el.component!.name)];
     if (f.category === 'font' && String(f.actual).endsWith('(fallback)')) return [() => ({ reason: `the font "${String(f.expected)}" is requested but not available; add its files to the project` })];
     if (f.category === 'text-content') return [(d) => this.#text(d, f)];
     const group = own[f.property];
@@ -88,8 +99,8 @@ export class Corrector {
 
   #align(d: SourceSet, el: ElementNode, props: string[], main: string | null): string[] | { reason: string } {
     const tag = findTag(d, el.ids[0]!);
-    if (!tag) return { reason: `no element in the source is tagged with ${el.ids[0]}` };
-    const target = findStyles(d, tag, main ? [main] : props);
+    if (!tag) return untagged(el.ids[0]!);
+    const target = findStyles(d, tag, main ? [main] : props, this.#theme);
     if ('reason' in target) return target;
     const set: Record<string, string | null> = {};
     for (const p of props) {
@@ -107,12 +118,12 @@ export class Corrector {
 
   #text(d: SourceSet, f: Finding): string[] | { reason: string } {
     const tag = findTag(d, f.nodeId!);
-    if (!tag) return { reason: `no element in the source is tagged with ${f.nodeId}` };
+    if (!tag) return untagged(f.nodeId!);
     const s = d.read(tag.path);
     const inner = /^\s*([^<{]+?)\s*</.exec(s.slice(tag.end));
     if (!inner || inner[1] !== String(f.actual)) return { reason: 'its text is not written literally in the source' };
     const want = String(f.expected);
-    if (/[<>{}&\n]/.test(want)) return { reason: 'the text needs escaping; edit it by hand' };
+    if (/[<>{}&\n\u2028\u2029]/.test(want)) return { reason: 'the text needs escaping; edit it by hand' };
     const from = tag.end + inner[0].indexOf(inner[1]!);
     d.write(tag.path, s.slice(0, from) + want + s.slice(from + inner[1]!.length));
     return [`${tag.path}: text "${inner[1]}" → "${want}"`];
