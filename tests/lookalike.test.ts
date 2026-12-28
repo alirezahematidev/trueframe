@@ -7,7 +7,7 @@ import { nodesResponse } from '../fixtures/product-card/design.ts';
 import { page } from '../fixtures/product-card/page.ts';
 import { BrowserRunner } from '../packages/browser-runner/src/index.ts';
 import { createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
-import { compareLooks, shapeLikeness, type Look } from '../packages/visual-testing/src/index.ts';
+import { compareLooks, paint, shapeLikeness, type Look } from '../packages/visual-testing/src/index.ts';
 import { writeFiles } from './support/project.ts';
 import { mockApp, mockFigma, serve, tempDir } from './support/servers.ts';
 
@@ -136,4 +136,11 @@ test('likeness follows what people notice', () => {
   expect(shapeLikeness(bar, bar.map((v) => 255 - v))).toBeCloseTo(1);
   expect(shapeLikeness(bar, other)).toBeCloseTo(0);
   expect(shapeLikeness(bar, flat)).toBeNull();
+});
+
+test('a fill that lets through what lies behind it is not read as a solid one', () => {
+  // Half a black over a photo is grey glass. Called black, it would be told apart from a white glass by the wrong thing.
+  expect([paint('#00000080'), paint('rgba(255, 255, 255, 0.5)'), paint('rgb(37, 99, 235)'), paint('#2563EBFF'), paint('rgba(0, 0, 0, 0.99)')]).toEqual(['#00000080', '#FFFFFF80', '#2563EB', '#2563EB', '#000000']);
+  // As good as nothing is nothing.
+  expect([paint('transparent'), paint('rgba(0, 0, 0, 0.03)'), paint(null), paint('none')]).toEqual([null, null, null, null]);
 });

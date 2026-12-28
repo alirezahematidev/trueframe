@@ -6,6 +6,7 @@ export * from './correct.ts';
 export * from './css-source.ts';
 export * from './dev-server.ts';
 export * from './format.ts';
+export * from './link-check.ts';
 export * from './page-tests.ts';
 export * from './plan.ts';
 export * from './source.ts';

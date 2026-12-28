@@ -8,7 +8,9 @@ import { parseFigmaUrl } from '@pixelforge/figma-rest';
 import { PixelForgeError, type BehaviourCheck } from '@pixelforge/shared-types';
 import type { Deleted, Run, RunStatus, Store } from '@pixelforge/storage';
 import type { Criteria, ImageRule, IterationSummary, VisualTester } from '@pixelforge/visual-testing';
-import { agentView, alive } from './agent-work.ts';
+import { agentView, alive, asCheck, type AgentCheck } from './agent-work.ts';
+import { describeDesign, type Brief } from './brief.ts';
+import { checkLink } from './link-check.ts';
 import { applyChanges, fileSha, rollback, type Change, writtenIn } from './changes.ts';
 import { readErrors, refused, type CheckError } from './check.ts';
 import { correct, Corrector, DraftSources, type CorrectionStep, type CorrectOutput, type Measured, type Unfixed } from './correct.ts';
@@ -26,6 +28,10 @@ export interface WorkflowInput {
   project: string;
   /** `generate` writes a new component; `existing` only validates and corrects the page at `url`. */
   mode?: 'generate' | 'existing' | undefined;
+  /** In the words of a person: what of the design is to be compared, where a link shows more than that. */
+  about?: string | undefined;
+  /** Compare the node with the page as it stands, even if it is no screen. For going on from such a comparison. */
+  whole?: boolean | undefined;
   name?: string | undefined;
   directory?: string | undefined;
   styling?: Styling | undefined;
@@ -72,7 +78,23 @@ interface State {
   /** What came of trying the prototype and the animations of the design on the page. */
   interactions?: { artifact: string; passed: number; failed: number; notImplemented: number; notChecked: number; checks: BehaviourCheck[] } | null;
   check?: { script: string; ok: boolean; inNewFiles: string[]; errors?: CheckError[] };
+  parts?: PartsCheck;
 }
+
+/** What came of looking for the states of a design on a page, where the design is no screen. */
+export interface PartsCheck {
+  name: string; kind: Brief['kind']; why: string; picture: string | null;
+  url: string; window: { openedAs: 'phone' | 'desktop'; width: number };
+  /** How the elements were found. `looks`: by what the component is made of. */
+  by: 'looks' | 'name' | 'selector';
+  /** What a person said is meant, and what the design calls so. */
+  about: { said: string; words: string[]; kept: number; of: number } | null;
+  states: { nodeId: string; label: string }[]; more: number;
+  checks: AgentCheck[];
+  missing: { nodeId: string; label: string; why: string }[];
+}
+const KINDS: Record<Brief['kind'], string> = { screen: 'a screen', screens: 'several screens', component: 'one component', variants: 'a component with its variants', sheet: 'a sheet that explains a component', part: 'a part of a screen' };
+const verdictOf = (p: PartsCheck) => (p.checks.some((c) => c.result === 'differs') ? 'fail' : p.checks.some((c) => c.result === 'look') ? 'inconclusive' : 'pass');
 
 export interface WorkflowDeps {
   store: Store;
@@ -84,6 +106,8 @@ export interface WorkflowDeps {
   allowedHosts: string[];
   /** Whether programs of the project may be started. Its formatter is one. */
   mayRun?: (() => boolean) | undefined;
+  /** Whether files of the project may be changed. A page can be compared without. Default: yes. */
+  mayWrite?: (() => boolean) | undefined;
   suggest?: ((o: { run: Run; projectRoot: string; unfixed: Unfixed[]; now: Measured; graph: GraphClient; log: Log }) => Promise<{ key: string; changes: Change[]; note: string }[]>) | undefined;
 }
 export type Log = (kind: 'info' | 'decision' | 'tool' | 'file' | 'warning' | 'error' | 'approval', message: string, data?: Record<string, unknown>) => void;
@@ -282,11 +306,49 @@ export class Workflows {
       restoreNames();
 
       // ---- understand, extract, analyze: read-only, so they simply run again after an interruption ----
-      if (todo('understand')) { enter('understand'); log('decision', input.mode === 'existing' ? 'Validate and correct the page that exists' : 'Generate a new component, then validate and correct it'); }
+      if (todo('understand')) { enter('understand'); log('decision', input.mode === 'existing' ? 'Compare the page that exists with the design' : 'Generate a new component, then validate and correct it'); }
       if (todo('extract')) enter('extract');
       const design = await retry('Reading the design', () => (state.designId ? this.#d.open(state.designId) : this.#d.open(input.design)));
       const asked = state.nodeId ?? input.nodeId ?? design.nodeId;
       if (!asked) throw new PixelForgeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link, or pass a nodeId.');
+      // A page is compared with a screen. Anything else is looked for on it, piece by piece.
+      if (input.mode === 'existing' && !input.whole) {
+        const g = await designs.graph(design.id);
+        const brief = describeDesign(await g.nodes(asked), asked, await g.device(asked));
+        if (brief.kind !== 'screen') {
+          const one = brief.kind === 'component' || brief.kind === 'part';
+          log('decision', `"${brief.name}" is ${KINDS[brief.kind]}, not a screen: ${brief.why}. So ${one ? 'it is looked for on the page, and compared with the element that shows it' : 'what it shows is looked for on the page, and each state is compared with the element that shows it'}`, { kind: brief.kind });
+          log('tool', `Page: ${input.url}`);
+          const r = await retry('Comparing', () => checkLink(tester, { designId: design.id, brief, url: input.url!, about: input.about, selector: input.rootSelector, device: input.device, unlessAlone: one, browser: { browser: input.browser, colorScheme: input.colorScheme, allowedHosts: this.#d.allowedHosts } })).catch((e: unknown) => {
+            if (e instanceof PixelForgeError && e.code === 'page_shows_only_this') return null;
+            throw e;
+          });
+          if (r) {
+            save({ designId: design.id, nodeId: asked });
+            const longest = Math.max(...(brief.size ?? [1, 1]));
+            const picture = brief.size ? await designs.reference(design.id, asked, { scale: Math.max(0.1, Math.min(2, Math.round((1500 / longest) * 100) / 100)), sessionId: session }).catch(() => null) : null;
+            store.adoptArtifacts(session, r.checks.flatMap((c) => [c.artifact.id, c.reference.id, c.actual.id]));
+            const parts: PartsCheck = {
+              name: brief.name, kind: brief.kind, why: brief.why, picture: picture?.artifact.id ?? null, url: input.url!, window: { openedAs: r.window.openedAs, width: r.window.width }, by: r.by,
+              about: input.about?.trim() && r.understood ? { said: input.about.trim(), ...r.understood } : null,
+              states: r.states.map((s) => ({ nodeId: s.nodeId, label: s.label })), more: r.more, checks: r.checks.map((c) => asCheck(c, input.url!)), missing: r.missing,
+            };
+            save({ parts });
+            enter('validate');
+            if (parts.about) log(parts.about.words.length ? 'decision' : 'warning', parts.about.words.length ? `"${parts.about.words.join('", "')}" in your description chose ${parts.about.kept} of ${parts.about.of} states` : 'Nothing in the design is called as in your description, so every state was looked for');
+            if (!parts.checks.length) throw new PixelForgeError('component_not_on_page', `Nothing on ${input.url} looks like what "${brief.name}" shows`, 'It may need another address, a state that the page has to be brought into first, or another device.');
+            log('tool', `Opened as a ${r.window.openedAs}, ${r.window.width} px wide. ${parts.by === 'looks' ? 'The elements were found by what the component is made of' : 'The elements were found by the selector'}`, r.window.assumed ? { assumed: r.window.assumed } : undefined);
+            for (const c of parts.checks) log('tool', `Compared "${c.label}" with ${c.element}: ${c.result === 'matches' ? 'everything that was compared agrees' : c.result === 'differs' ? `${c.open.length + c.more} ${c.open.length + c.more === 1 ? 'difference' : 'differences'}` : 'no certain difference, but something to look at'} (${c.passed} of ${c.of} checks passed)`, c.open.length ? { open: c.open.map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`) } : undefined);
+            for (const m of parts.missing) log('info', `"${m.label}" was not compared: ${m.why}`);
+            enter('report');
+            log('info', `Finished: ${verdictOf(parts)}`, { compared: parts.checks.length, leftOut: parts.missing.length });
+            store.updateRun(id, { status: 'completed' });
+            store.setSessionStatus(session, 'completed');
+            return;
+          }
+          log('decision', 'The page shows nothing but this, so the two are compared as a whole, and what differs can be corrected');
+        }
+      }
       // Decided once: what was built stays what is compared.
       const screen = state.nodeId ? null : await designs.screen(design.id, asked);
       const nodeId = screen?.id ?? asked;
@@ -443,6 +505,8 @@ export class Workflows {
 
         // ---- correct ----
         enter('correct');
+        const mayWrite = this.#d.mayWrite?.() ?? true;
+        if (!mayWrite) log('warning', 'Writing files is switched off, so nothing is corrected. What differs is listed.');
         // A page that existed before is compared with the design itself. Which components drew it is not known.
         const canonical = await designTree(input.mode === 'existing' ? { ...(await context()), components: [], links: new Map() } : await context());
         const theme = state.generated ? (state.generated.styling === 'tailwind' ? tailwindTheme(files, profile, projectTokens) : null) : tailwindTheme(files, profile, projectTokens);
@@ -450,7 +514,7 @@ export class Workflows {
         const keysOf = (s: string[]) => new Set(decided.filter((a) => s.includes(a.status)).map((a) => String(a.detail['key'])));
         const before = state.steps ?? [];
         const out = await correct({
-          store, projectRoot: root, sessionId: session, prefer: state.generated?.files, corrector: new Corrector(canonical.root, theme), start: first, compare: measure, maxIterations: Math.max(0, (input.maxIterations ?? 12) - before.length),
+          store, projectRoot: root, sessionId: session, prefer: state.generated?.files, corrector: new Corrector(canonical.root, theme), start: first, compare: measure, maxIterations: mayWrite ? Math.max(0, (input.maxIterations ?? 12) - before.length) : 0,
           approved: keysOf(['approved', 'applied']), declined: keysOf(['rejected']), cancelled: stopRequested,
           onAttempt: (keys) => log('tool', `Correcting ${keys.length} finding(s)`, { findings: keys }),
           onWrite: (checkpoint) => save({ inFlight: checkpoint }),
@@ -573,12 +637,14 @@ export function designOf(run: Run): { fileKey: string; /** The node it built. */
 }
 export function describeRun(store: Store, id: string) {
   const run = store.getRun(id);
-  const { owner, steps, unfixed, generated, ...state } = run.state as State;
+  const { owner, steps, unfixed, generated, parts, ...state } = run.state as State;
   const agent = agentView(run);
   const last = state.lastReport ? store.listIterations(run.sessionId).find((i) => i.reportArtifact === state.lastReport) : undefined;
   return {
     runId: run.id, sessionId: run.sessionId, status: run.status, stage: run.stage, error: run.error, /** What an agent did, if it is the work of one. */ agent, interrupted: !agent && run.status === 'running' && !alive(owner), createdAt: run.createdAt, updatedAt: run.updatedAt, input: run.input,
-    verdict: last?.summary['verdict'] ?? null, visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: state.lastReport ?? null, stopped: state.stopped ?? null,
+    /** Set where the design is no screen: its states were looked for on the page and compared one by one. */
+    parts: parts ?? null,
+    verdict: last?.summary['verdict'] ?? (parts?.checks.length ? verdictOf(parts) : null), visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: state.lastReport ?? null, stopped: state.stopped ?? null,
     designId: state.designId ?? null, component: generated && { name: generated.component, file: generated.componentFile, files: [...generated.files, ...generated.assets.map((a) => a.path)], reused: generated.reused, decisions: generated.decisions, notes: generated.notes, behaviour: generated.behaviour ?? [] },
     interactions: state.interactions ?? null,
     projectCheck: state.check ?? null, checkpoint: state.checkpoint ?? null, undo: generated && generated.files.every((f) => !existsSync(join(String(run.input['project']), f))) ? [] : undoOrder(run.state as State), planArtifact: state.planArtifact ?? null, corrections: steps ?? [],

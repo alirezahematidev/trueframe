@@ -6,7 +6,8 @@ import type { DesignSource, ProviderName } from '@pixelforge/design-source';
 import { PixelForgeError, type Behaviour, type BehaviourCheck, type CompareOptions, type DesignNode, type IgnoredArea, type ImageReport, type Rect, type Region } from '@pixelforge/shared-types';
 import type { Artifact, Baseline, Store } from '@pixelforge/storage';
 import { classify, type Classification, type Finding, type Tolerances } from './classify.ts';
-import { compareComponent, fitOf, type ComponentCheck } from './component.ts';
+import { compareComponent, type ComponentCheck } from './component.ts';
+import { assign, type Found } from './find.ts';
 import { deviceAreas, deviceNotes } from './device.ts';
 import { compareLooks, lookOfNode, shapeLikeness, usesOf, type Likeness, type Use } from './lookalike.ts';
 import { mapNodes, union, type MappedNode, type Mapping } from './mapping.ts';
@@ -15,6 +16,7 @@ import { compareIterations, judge, summarize, type Criteria, type IterationSumma
 
 export * from './classify.ts';
 export * from './component.ts';
+export * from './find.ts';
 export * from './lookalike.ts';
 export * from './mapping.ts';
 export * from './pictures.ts';
@@ -74,10 +76,29 @@ export interface ComponentCheckInput {
   parts?: Record<string, string> | undefined;
   exactTexts?: boolean | undefined;
 }
+export interface StatesCheckInput extends Omit<ComponentCheckInput, 'nodeId'> {
+  /** `group` is the same for states of one component. */
+  states: { nodeId: string; label: string; group?: string | null | undefined; /** Names of the components inside of it. */ holds?: string[] | undefined }[];
+  /** How many are compared at most. */
+  limit?: number | undefined;
+  /** Other states of the same design that nobody asked for. An element that shows one of them is not taken for a state that was asked for. */
+  rivals?: StatesCheckInput['states'] | undefined;
+  /** Refuse with `page_shows_only_this` where one state is looked for and the page shows nothing but one thing of its size. Such a page can be compared as a whole. */
+  unlessAlone?: boolean | undefined;
+}
+export interface StateCheck { nodeId: string; label: string; report: ComponentReport; reference: Artifact; actual: Artifact; artifact: Artifact }
+export interface StatesCheck {
+  checks: StateCheck[];
+  /** States that were not compared, and why. */
+  missing: { nodeId: string; label: string; why: string }[];
+  by: ComponentReport['foundBy'];
+}
 /** One place on the page where the component stands. */
 export interface SeenInstance { nth: number; size: [number, number]; texts: string[]; props: Use['props']; /** Parts of the design that it shows, of all. */ shows: [number, number] }
 export interface ComponentReport extends ComponentCheck {
   createdAt: string; designId: string; nodeId: string; name: string; url: string; selector: string; component: string | null;
+  /** How its element was chosen. `looks`: nobody named it; it was found by what it is made of. */
+  foundBy: 'name' | 'selector' | 'looks';
   nth: number; instances: SeenInstance[]; environment: Capture['environment']; warnings: string[]; consoleErrors: string[]; notes: string[];
   artifacts: { reference: string; actual: string };
 }
@@ -158,45 +179,80 @@ export class VisualTester {
   }
 
   /** Compares a component as it is designed with the one on a running page, whatever that shows at the moment. */
-  async checkComponent(o: ComponentCheckInput): Promise<{ report: ComponentReport; reference: Artifact; actual: Artifact; artifact: Artifact }> {
-    const [all, lines, device] = await Promise.all([this.#nodes(o.designId, o.nodeId), this.#lines(o.designId, o.nodeId), this.#designs.graph(o.designId).then((g) => g.device(o.nodeId))]);
-    const nodes = [...all, ...lines].filter((n) => !device.nodeIds.has(n.node.id));
-    const root = nodes.find((n) => n.node.id === o.nodeId);
-    if (!root) throw new PixelForgeError('not_comparable', `Node ${o.nodeId} is invisible or has no size`);
-    let instances: SeenInstance[] = [];
-    let nth = 0;
-    const { component, selector } = o;
-    const [reference, shot] = await Promise.all([
-      this.#designs.reference(o.designId, o.nodeId, { scale: 2 }),
-      this.#browser.captureElement({ ...o.capture, deviceScaleFactor: 2, fixedTime: null, among: selector, parts: o.parts }, (elements, among) => {
-        const named = (e: ElementInfo) => !component || !!e.components?.some((c) => c.name === component);
-        const found = elements.filter((e) => named(e) && (!selector || among.includes(e.index)) && e.rect.width >= 4 && e.rect.height >= 4);
-        if (!found.length) throw this.#notOnPage(elements, component, selector);
-        // Many of a kind teach nothing new, and each costs a comparison.
-        const seen = found.slice(0, 24).map((e, i) => ({ e, nth: i + 1, check: compareComponent({ nodes, rootId: o.nodeId, elements, top: e.index }) }));
-        instances = seen.map(({ e, nth: n, check }) => ({ nth: n, size: check.size.page, texts: check.pairs.flatMap((p) => p.page ?? []).slice(0, 4), props: e.components?.find((c) => c.name === component)?.props ?? {}, shows: [check.pairs.length, check.pairs.length + check.onlyInDesign.length] }));
-        if (o.nth && !seen[o.nth - 1]) throw new PixelForgeError('component_not_on_page', `There ${seen.length === 1 ? 'is only one' : `are only ${seen.length}`} of ${component ?? selector} to choose from on this page`);
-        const best = o.nth ? seen[o.nth - 1]! : seen.reduce((a, b) => (fitOf(b.check) > fitOf(a.check) + 1e-6 ? b : a));
-        nth = best.nth;
-        return best.e.index;
-      }),
-    ]);
-    const notes: string[] = [];
-    const given = new Map<string, number>();
-    for (const [id, at] of shot.parts) {
-      if (at === null) notes.push(`${o.parts![id]} finds nothing inside of the component, so ${id} was looked for without it.`);
-      else if (!nodes.some((n) => n.node.id === id)) notes.push(`${id} is not a layer of this state, or is part of an icon.`);
-      else given.set(id, at);
-    }
-    const check = compareComponent({ nodes, rootId: o.nodeId, elements: shot.elements, given, behind: shot.behind, exactTexts: o.exactTexts ?? false });
-    if (nodes.some((n) => n.node.warnings.some((w) => w.code === 'partial_source'))) notes.push('The design source reported no styles or text, so those were not compared.');
-    const actual = this.#store.addArtifact({ data: shot.png, mime: 'image/png', kind: 'screenshot', meta: { environment: shot.environment, stable: shot.stable, area: shot.area } });
-    const report: ComponentReport = {
-      ...check, createdAt: new Date().toISOString(), designId: o.designId, nodeId: o.nodeId, name: root.node.name, url: shot.environment.url, selector: shot.root.selector, component: component ?? null, nth, instances,
-      environment: shot.environment, warnings: [...reference.warnings, ...shot.warnings], consoleErrors: shot.consoleErrors, notes, artifacts: { reference: reference.artifact.id, actual: actual.id },
+  async checkComponent(o: ComponentCheckInput): Promise<StateCheck> {
+    const { checks, missing } = await this.checkStates({ ...o, states: [{ nodeId: o.nodeId, label: '' }] });
+    if (!checks[0]) throw new PixelForgeError('component_not_on_page', missing[0]?.why ?? 'Nothing on this page looks like it', 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+    return checks[0];
+  }
+
+  /**
+   * The same for several states at once, on a page that is opened once. Without a name or a selector, the component is
+   * found by what it is made of, and each state is compared with the element that shows it.
+   */
+  async checkStates(o: StatesCheckInput): Promise<StatesCheck> {
+    const g = await this.#designs.graph(o.designId);
+    const readOne = async (s: StatesCheckInput['states'][number]) => {
+      const [all, lines, device] = await Promise.all([this.#nodes(o.designId, s.nodeId), this.#lines(o.designId, s.nodeId), g.device(s.nodeId)]);
+      const nodes = [...all, ...lines].filter((n) => !device.nodeIds.has(n.node.id));
+      return { ...s, nodes, root: nodes.find((n) => n.node.id === s.nodeId) };
     };
-    const artifact = this.#store.addArtifact({ data: Buffer.from(JSON.stringify(report)), mime: 'application/json', kind: 'component-check', meta: { designId: o.designId, nodeId: o.nodeId, name: report.name, component: report.component, differences: check.differences.length } });
-    return { report, reference: reference.artifact, actual, artifact };
+    const [read, rivals] = await Promise.all([Promise.all(o.states.map(readOne)), Promise.all((o.rivals ?? []).map(readOne))]);
+    const wanted = read.filter((w) => w.root);
+    const others = rivals.filter((w) => w.root);
+    const missing: StatesCheck['missing'] = read.filter((w) => !w.root).map((w) => ({ nodeId: w.nodeId, label: w.label, why: 'It is invisible or has no size in the design' }));
+    if (!wanted.length) throw new PixelForgeError('not_comparable', `Node ${o.states[0]?.nodeId} is invisible or has no size`);
+    const { component, selector } = o;
+    const by = component ? 'name' : selector ? 'selector' : 'looks';
+    let found: Found[] = [];
+    let chosen: { w: (typeof wanted)[number]; f: Found; nth: number }[] = [];
+    const shots = await this.#browser.captureElements({ ...o.capture, deviceScaleFactor: 2, fixedTime: null, among: selector, parts: o.parts }, (elements, among) => {
+      let pool: ElementInfo[] | null = null;
+      if (by !== 'looks') {
+        const named = (e: ElementInfo) => !component || !!e.components?.some((c) => c.name === component);
+        pool = elements.filter((e) => named(e) && (!selector || among.includes(e.index)) && e.rect.width >= 4 && e.rect.height >= 4);
+        if (!pool.length) throw this.#notOnPage(elements, component, selector);
+      }
+      if (o.unlessAlone && by === 'looks' && wanted.length === 1) {
+        const { width, height } = wanted[0]!.root!.region.bounds;
+        const shown = elements.filter((e) => e.rect.width >= 1 && e.rect.height >= 1 && (e.text.trim() || e.picture)).map((e) => e.rect);
+        const wide = Math.max(...shown.map((r) => r.x + r.width)) - Math.min(...shown.map((r) => r.x));
+        const tall = Math.max(...shown.map((r) => r.y + r.height)) - Math.min(...shown.map((r) => r.y));
+        if (shown.length && wide <= width * 1.5 && tall <= height * 1.5) throw new PixelForgeError('page_shows_only_this', 'The page shows nothing but one thing of this size');
+      }
+      found = assign([...wanted, ...others], elements, pool).slice(0, wanted.length);
+      if (o.nth && wanted.length === 1 && !found[0]!.seen[o.nth - 1]) throw new PixelForgeError('component_not_on_page', `There ${found[0]!.seen.length === 1 ? 'is only one' : `are only ${found[0]!.seen.length}`} of ${component ?? selector ?? 'them'} to choose from on this page`);
+      chosen = wanted.flatMap((w, i) => { const f = found[i]!; const nth = wanted.length === 1 && o.nth ? o.nth : f.nth; return nth ? [{ w, f, nth }] : []; }).slice(0, o.limit ?? 12);
+      return chosen.map((c) => c.f.seen[c.nth - 1]!.e.index);
+    });
+    for (const [i, w] of wanted.entries()) {
+      const f = found[i]!;
+      if (chosen.some((c) => c.w === w)) continue;
+      missing.push({ nodeId: w.nodeId, label: w.label, why: f.nth ? 'More states were found than are compared at once' : f.why ? f.why : !f.seen.length ? 'Nothing on this page looks like it' : f.rather.length ? `The page shows it in no such state. What it shows looks like ${f.rather.map((r) => `"${r}"`).join(', ')}` : 'What looks like it on this page fits another state better' });
+    }
+    const checks: StateCheck[] = [];
+    for (const [i, { w, f, nth }] of chosen.entries()) {
+      const shot = shots[i];
+      if (!shot) { missing.push({ nodeId: w.nodeId, label: w.label, why: 'Its element went away while the page was read, or is outside of what the window can show' }); continue; }
+      const notes: string[] = [];
+      const given = new Map<string, number>();
+      for (const [id, at] of wanted.length === 1 ? shot.parts : []) {
+        if (at === null) notes.push(`${o.parts![id]} finds nothing inside of the component, so ${id} was looked for without it.`);
+        else if (!w.nodes.some((n) => n.node.id === id)) notes.push(`${id} is not a layer of this state, or is part of an icon.`);
+        else given.set(id, at);
+      }
+      const reference = await this.#designs.reference(o.designId, w.nodeId, { scale: 2 });
+      const check = compareComponent({ nodes: w.nodes, rootId: w.nodeId, elements: shot.elements, given, behind: shot.behind, exactTexts: o.exactTexts ?? false });
+      if (w.nodes.some((n) => n.node.warnings.some((x) => x.code === 'partial_source'))) notes.push('The design source reported no styles or text, so those were not compared.');
+      const actual = this.#store.addArtifact({ data: shot.png, mime: 'image/png', kind: 'screenshot', meta: { environment: shot.environment, stable: shot.stable, area: shot.area } });
+      const instances: SeenInstance[] = f.seen.map(({ e, check: c }, n) => ({ nth: n + 1, size: c.size.page, texts: c.pairs.flatMap((p) => p.page ?? []).slice(0, 4), props: e.components?.find((x) => x.name === component)?.props ?? {}, shows: [c.pairs.length, c.pairs.length + c.onlyInDesign.length] }));
+      const report: ComponentReport = {
+        ...check, createdAt: new Date().toISOString(), designId: o.designId, nodeId: w.nodeId, name: w.root!.node.name, url: shot.environment.url, selector: shot.root.selector, component: component ?? null, foundBy: by, nth, instances,
+        environment: shot.environment, warnings: [...reference.warnings, ...shot.warnings], consoleErrors: shot.consoleErrors, notes, artifacts: { reference: reference.artifact.id, actual: actual.id },
+      };
+      const artifact = this.#store.addArtifact({ data: Buffer.from(JSON.stringify(report)), mime: 'application/json', kind: 'component-check', meta: { designId: o.designId, nodeId: w.nodeId, name: report.name, component: report.component, differences: check.differences.length } });
+      checks.push({ nodeId: w.nodeId, label: w.label, report, reference: reference.artifact, actual, artifact });
+    }
+    return { checks, missing, by };
   }
   #notOnPage(elements: ElementInfo[], component: string | undefined, selector: string | undefined): PixelForgeError {
     const other = 'It may need another address, a click first, or another device.';

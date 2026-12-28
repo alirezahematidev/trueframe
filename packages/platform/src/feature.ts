@@ -1,10 +1,10 @@
-import { describeDesign, isPhone, type Brief } from '@pixelforge/agent-workflows';
+import { answerOf, checkLink, describeDesign, windowFor, WINDOWS, type Brief, type StateCheck } from '@pixelforge/agent-workflows';
 import type { GraphClient } from '@pixelforge/core-client';
 import type { Design, DesignSource, ProviderName } from '@pixelforge/design-source';
 import { figmaKey, findComponents, locate, readHistory, type Clue, type LocateInput, type ProjectFiles, type ProjectProfile } from '@pixelforge/project-analyzer';
 import { PixelForgeError, type DesignNode, type Device } from '@pixelforge/shared-types';
 import type { Artifact, Store } from '@pixelforge/storage';
-import type { ComponentReport, VisualTester } from '@pixelforge/visual-testing';
+import type { VisualTester } from '@pixelforge/visual-testing';
 import { z } from 'zod';
 import type { Config } from './config.ts';
 import type { ToolResult } from './tools.ts';
@@ -32,8 +32,6 @@ export const FOCUSED: ReadonlySet<string> = new Set([
 
 /** Longest side of a picture that a model sees without it being made smaller. */
 const VIEW = 1500;
-/** Windows that people use. */
-const WINDOWS = { phone: { width: 390, height: 844 }, desktop: { width: 1440, height: 900 } } as const;
 const device = z.enum(['phone', 'desktop']).optional();
 
 /** The words by which a design can be found in code, each with how much it says about what the design is. */
@@ -110,7 +108,7 @@ export function featureTools(k: Kit): void {
     let onPage: LocateInput['onPage'];
     let running: object | null = null;
     if (a.page && /^https?:/i.test(a.page)) {
-      const as = a.device ?? guess(brief).device;
+      const as = a.device ?? windowFor(brief).device;
       const { settings: { browser: { name, colorScheme } }, allowedHosts } = config;
       const parts = brief.subjects.slice(0, 6).map((s, i) => ({ key: String(i), nodeIds: [...new Set([s.example, ...brief.panels.flatMap((p) => p.shows.filter((x) => x.component === s.name).map((x) => x.nodeId))])].slice(0, 6) }));
       try {
@@ -139,65 +137,63 @@ export function featureTools(k: Kit): void {
     };
   }, { writes: true });
 
-  k.tool('visual_check_component', 'Compare one state of a component in the design with that component on the running page. Made for real data: the page may show other texts and pictures, what is compared is type, colours, corners, sizes and the space between things. Returns each difference with its element, what only one side has, and both pictures. Look at them too.', {
-    design: k.design, nodeId: z.string().describe('The state to compare with, from design_read_link'),
+  k.tool('visual_check_component', 'Compare what a link shows with the running page. You need not say where it is on the page: the component is found by what it is made of, and each state of the design is compared with the element that shows it. Made for real data: the page may show other texts and pictures, what is compared is type, colours, corners, sizes and the space between things. Returns each difference with its element, what only one side has, and both pictures. Look at them too.', {
+    design: k.design, nodeId: z.string().optional().describe('One state from design_read_link. Without it, every state that the link shows is looked for on the page'),
     url: z.string().describe('Page of the running app that shows it; must be on this machine unless its host was allowed'),
-    component: z.string().max(200).optional().describe('Name of the component in the code. Needs a development build of a React, Vue or Svelte app'),
-    selector: z.string().max(500).optional().describe('CSS selector instead of the name, or to choose among its uses'),
-    nth: z.number().int().min(1).max(24).optional().describe('Which of several on the page. Default: the one that shows most of what the state shows'),
+    about: z.string().max(500).optional().describe('If the link shows more than is meant: which part, in the words of the design, such as "large card" or "price"'),
+    component: z.string().max(200).optional().describe('Only if the wrong element was found: name of the component in the code. Needs a development build of a React, Vue or Svelte app'),
+    selector: z.string().max(500).optional().describe('Only if the wrong element was found: a CSS selector, instead of the name or to choose among its uses'),
+    nth: z.number().int().min(1).max(24).optional().describe('Which of several on the page, with one state. Default: the one that shows most of what the state shows'),
     click: z.array(z.string().min(1).max(500)).max(5).optional().describe('Selectors to press first, such as what opens a dialog. Only where a click can do no harm'),
     device: device.describe('What to open the page as. Default: by the size of the design'), width: z.number().int().min(200).max(4000).optional().describe('Window width in CSS px'), height: z.number().int().min(200).max(4000).optional(),
-    parts: z.record(z.string(), z.string().max(500)).optional().describe('Where a pair is wrong: node ID to a CSS selector inside the component'),
+    parts: z.record(z.string(), z.string().max(500)).optional().describe('Where a pair is wrong, with one state: node ID to a CSS selector inside the component'),
     texts: z.enum(['sample', 'exact']).default('sample').describe('"exact": the words must be those of the design too'),
+    limit: z.number().int().min(1).max(12).default(6).describe('How many states are compared at most'),
     waitForSelector: z.string().max(500).optional(), colorScheme: z.enum(['light', 'dark']).optional(), pictures: z.boolean().default(true),
   }, async (a) => {
-    if (!a.component && !a.selector) throw new PixelForgeError('invalid_arguments', 'Say which component, by its name in the code or by a selector');
     const { d, g, id } = await k.at(a);
-    await designs.drawable(d.id, id);
-    const { brief } = await describe(g, id);
-    if (brief.kind === 'sheet' || brief.kind === 'screens' || brief.kind === 'variants') {
-      const states = brief.panels.flatMap((p) => p.shows).slice(0, 12).map((s) => `${s.nodeId} (${s.label ?? s.name})`);
-      throw new PixelForgeError('not_one_state', `"${brief.name}" shows ${brief.kind === 'screens' ? 'several screens' : 'several states'}, and a page shows one at a time`, `Compare one of them: ${states.join(', ')}.`);
+    const root = await g.node(id);
+    if (root.nodeType === 'DOCUMENT' || root.nodeType === 'CANVAS') {
+      const frames = await designs.frames(d.id, id);
+      throw new PixelForgeError('not_one_state', `The link leads to a whole ${root.nodeType === 'CANVAS' ? 'page' : 'file'}, not to something on it`, `Compare one of its frames: ${frames.slice(0, 12).map((f) => `${f.id} (${f.name})`).join(', ')}${frames.length > 12 ? ', …' : ''}.`);
     }
-    const sized = guess(brief);
-    const as = a.device ?? (a.width ? (isPhone(a.width) ? 'phone' : 'desktop') : sized.device);
-    const width = a.width ?? (a.device && a.device !== sized.device ? WINDOWS[a.device].width : sized.width);
-    const { report: r, reference, actual, artifact } = await tester.checkComponent({
-      designId: d.id, nodeId: id, component: a.component, selector: a.selector, nth: a.nth, parts: a.parts, exactTexts: a.texts === 'exact',
-      capture: { url: a.url, width, height: Math.max(a.height ?? WINDOWS[as].height, Math.min(4000, Math.ceil(brief.size![1] * 1.3) + 40)), device: as, browser: config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, allowedHosts: config.allowedHosts, waitForSelector: a.waitForSelector, click: a.click },
+    const { brief } = await describe(g, id);
+    const r = await checkLink(tester, {
+      designId: d.id, brief, url: a.url, about: a.about, component: a.component, selector: a.selector, nth: a.nth, parts: a.parts, exactTexts: a.texts === 'exact', limit: a.limit,
+      device: a.device, width: a.width, height: a.height, click: a.click, waitForSelector: a.waitForSelector,
+      browser: { browser: config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, allowedHosts: config.allowedHosts },
     });
-    const pictures = a.pictures ? [{ type: 'text' as const, text: 'The design:' }, ...k.image(reference), { type: 'text' as const, text: 'The page:' }, ...k.image(actual)] : [];
-    return k.reply({ ...answer(r), window: { openedAs: as, width, ...(a.device || a.width ? {} : { assumed: `${sized.why}. Pass device or width if that is wrong.` }) }, report: k.link(artifact), pictures: { design: k.link(reference), page: k.link(actual) } }, pictures);
+    const shown = (c: StateCheck) => [{ type: 'text' as const, text: `${r.states.length > 1 ? `"${c.label}" in ` : ''}the design:` }, ...k.image(c.reference), { type: 'text' as const, text: 'On the page:' }, ...k.image(c.actual)];
+    const links = (c: StateCheck) => ({ report: k.link(c.artifact), pictures: { design: k.link(c.reference), page: k.link(c.actual) } });
+    const said = r.understood ? { about: r.understood.words.length ? `"${r.understood.words.join('", "')}" chose ${r.understood.kept} of ${r.understood.of} states` : `Nothing in the design is called like "${a.about}", so every state was looked for` } : {};
+    // One state that was asked for answers as it always did.
+    if (r.states.length === 1) {
+      const c = r.checks[0];
+      if (!c) throw new PixelForgeError('component_not_on_page', `${r.missing[0]?.why ?? 'Nothing on this page looks like it'}: "${brief.name}"`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+      return k.reply({ ...answerOf(c.report), ...said, window: r.window, ...links(c) }, a.pictures ? shown(c) : []);
+    }
+    const states = r.checks.map((c) => {
+      const { pairs: _, notCompared: _n, differences, unsure, onlyOnPage, ...v } = answerOf(c.report) as { pairs: unknown; notCompared: unknown; differences: unknown[]; unsure: unknown[]; onlyOnPage: unknown[]; result: 'differs' | 'look' | 'matches' } & Record<string, unknown>;
+      return { nodeId: c.nodeId, label: c.label, ...v, differences: differences.slice(0, 12), moreDifferences: Math.max(0, differences.length - 12), unsure: unsure.slice(0, 6), onlyOnPage: onlyOnPage.slice(0, 10), ...links(c) };
+    });
+    if (!states.length) throw new PixelForgeError('component_not_on_page', `Nothing on this page looks like what "${brief.name}" shows`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+    const count = (x: string) => states.filter((s) => s.result === x).length;
+    const worst = count('differs') ? 'differs' : count('look') ? 'look' : 'matches';
+    // The worst first, as those are read and the pictures of the first are sent along.
+    const order = states.toSorted((x, y) => ['differs', 'look', 'matches'].indexOf(x.result) - ['differs', 'look', 'matches'].indexOf(y.result));
+    const sent = order.slice(0, 3).map((s) => r.checks.find((c) => c.nodeId === s.nodeId)!);
+    return k.reply({
+      result: worst,
+      says: `${states.length} of ${r.states.length + r.more} states were found on the page and compared: ${[count('differs') && `${count('differs')} differ`, count('look') && `${count('look')} to look at`, count('matches') && `${count('matches')} match`].filter(Boolean).join(', ')}`,
+      foundBy: r.by === 'looks' ? 'what the component is made of: nobody named it. Look at the pictures of the page to see that the right element was found' : r.by,
+      ...said, window: r.window, states: order,
+      leftOut: r.missing, ...(r.more ? { notLookedFor: `${r.more} more states. Name one by its nodeId, or say which with "about".` } : {}),
+      notCompared: ['the words, unless texts is "exact"', 'what pictures and icons show', 'effects such as blur, and gradients beyond there being one', 'what happens on hover, press or scroll'],
+      next: [
+        ...(r.missing.length ? ['Each state in leftOut says why it was not compared. One that the page does not show needs another address, other data, or a preview parameter of the code: that it is missing here says nothing about the code.'] : []),
+        'For every pair of one state, and to correct a pair, call again with its nodeId.',
+      ],
+    }, a.pictures ? sent.flatMap(shown) : []);
   }, { writes: true });
 }
 
-/** Which window a design was drawn for. A part of a screen does not say, so that is only assumed. */
-function guess(b: Brief): { device: 'phone' | 'desktop'; width: number; why: string } {
-  const [w] = b.kind === 'sheet' || b.kind === 'variants' ? (b.subjects[0]?.sizes[0]?.split('×').map(Number) ?? [390]) : b.size ?? [390];
-  if (b.kind === 'screen') return { device: isPhone(w!) ? 'phone' : 'desktop', width: w!, why: `The design is a screen of ${w} px` };
-  return w! <= 480 ? { device: 'phone', ...WINDOWS.phone, why: `Opened as a phone, since it is ${w} px wide in the design` } : { device: 'desktop', ...WINDOWS.desktop, why: `Opened as a desktop, since it is ${w} px wide in the design` };
-}
-
-/** From here on, a finding is worth acting on. Below, two parts may have been taken for the same by mistake. */
-const SURE = 0.7;
-function answer(r: ComponentReport): Record<string, unknown> {
-  const sure = r.differences.filter((d) => d.confidence >= SURE);
-  const unsure = r.differences.filter((d) => d.confidence < SURE);
-  const shown = r.instances.find((x) => x.nth === r.nth)!;
-  // Said from the component on, as everything in it starts with the same long way there.
-  const near = (s: string) => (s === r.selector ? ':scope' : s.startsWith(`${r.selector} > `) ? `:scope > ${s.slice(r.selector.length + 3)}` : s);
-  const at = <T extends { selector: string }>(x: T): T => ({ ...x, selector: near(x.selector) });
-  const open = r.onlyInDesign.length + r.onlyOnPage.length + r.counts.length;
-  return {
-    // Three plain answers. How much was compared stands beside it, and what was not.
-    result: sure.length ? 'differs' : unsure.length || open ? 'look' : 'matches',
-    says: sure.length ? `${sure.length} ${sure.length === 1 ? 'difference' : 'differences'} to correct` : unsure.length || open ? 'No certain difference, but something to look at in the pictures' : 'Everything that was compared agrees',
-    checks: { passed: r.passed, of: r.checked }, size: r.size,
-    differences: sure.map(at), unsure: unsure.map(at), onlyInDesign: r.onlyInDesign, onlyOnPage: r.onlyOnPage.slice(0, 40).map(({ id, name: _, ...x }) => ({ selector: near(id), ...x })), otherNumbers: r.counts,
-    element: { component: r.component, selector: r.selector, nth: r.nth, of: r.instances.length, props: shown.props },
-    ...(r.instances.length > 1 ? { others: r.instances.filter((x) => x.nth !== r.nth).toSorted((x, y) => y.shows[0] - x.shows[0]).slice(0, 5).map(({ nth, shows, props }) => ({ nth, shows: `${shows[0]} of ${shows[1]} parts`, props })) } : {}),
-    pairs: r.pairs.map(at),
-    notCompared: ['the words, unless texts is "exact"', 'what pictures and icons show', 'effects such as blur, and gradients beyond there being one', 'other states, and what happens on hover, press or scroll'],
-    warnings: r.warnings, consoleErrors: r.consoleErrors.slice(0, 10), notes: r.notes,
-  };
-}

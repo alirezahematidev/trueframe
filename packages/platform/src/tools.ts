@@ -166,7 +166,7 @@ export function createPlatform(config: Config): Platform {
     const s = o.screen ? await designs.screen(d.id, id) : null;
     return { d, g: await designs.graph(d.id), id: s?.id ?? id, instead: s?.mockup ? [`"${s.mockup.name}" shows a screen on a device, so this is about the screen "${s.name}" (${s.id}) only: ${s.mockup.why}. The setting deviceParts: "build" takes all of it.`] : [] };
   }
-  const workflows = new Workflows({ store, designs, tester, devServers, open, authorize: (p) => authorizeProject(p, config.projectRoots), get allowedHosts() { return config.allowedHosts; }, mayRun: () => config.permissions.has('run'),
+  const workflows = new Workflows({ store, designs, tester, devServers, open, authorize: (p) => authorizeProject(p, config.projectRoots), get allowedHosts() { return config.allowedHosts; }, mayRun: () => config.permissions.has('run'), mayWrite: () => config.permissions.has('write'),
     suggest: async ({ run, projectRoot, unfixed, now, graph, log }) => {
       const { llm } = config.settings;
       if (!llm.enabled) { log('info', 'No model was asked: models are switched off in the settings'); return []; }
@@ -514,13 +514,15 @@ export function createPlatform(config: Config): Platform {
     return { ...rest, files: written, previewFiles: preview?.files ?? [], assetFiles: out.assets.map((x) => ({ path: x.path, copyFrom: linkOf(x.artifactId).path })), next: 'Take from it what fits the code around it and write that yourself, or call again with write: true to have it written as it is.' };
   }, { writes: true });
   tool('implementation_run_workflow', 'Do everything for one frame: read the design, inspect the project, plan, write the code, run it, compare it with Figma, and correct what differs while it measurably improves. Runs in the background; returns early if it is not done within waitSeconds.', {
-    project, design, nodeId, mode: z.enum(['generate', 'existing']).default('generate').describe('"existing" only checks and corrects the page at url'), name: z.string().max(80).optional(), directory: z.string().optional(), styling,
-    url: page.url.optional(), rootSelector: page.rootSelector, browser: page.browser, colorScheme: page.colorScheme, device: page.device, script: z.string().optional().describe('package.json script that starts the project; found by itself if omitted'),
+    project, design, nodeId, mode: z.enum(['generate', 'existing']).default('generate').describe('"existing" only checks the page at url. A link to a screen is compared with the whole page, and what differs is corrected. A link to a component, or to the sheet that explains one, is looked for on the page by what it is made of, and each state is compared with the element that shows it'),
+    about: z.string().trim().max(500).optional().describe('With "existing", in the words of the user: what of the design is to be compared, where the link shows more than that'), name: z.string().max(80).optional(), directory: z.string().optional(), styling,
+    url: page.url.optional(), rootSelector: page.rootSelector.describe('The element to compare, where the page is not compared as a whole. Needed only if the wrong one was found'), browser: page.browser, colorScheme: page.colorScheme, device: page.device, script: z.string().optional().describe('package.json script that starts the project; found by itself if omitted'),
     scale: z.number().min(0.5).max(4).default(1), maxIterations: z.number().int().min(0).max(50).optional(), criteria, images, keepPreview: z.boolean().default(false).describe('Keep the temporary page that shows only the component'),
     keepMarkers: z.boolean().default(false).describe('Keep the data-pixelforge-node attributes in the finished code. Set it if you will go on correcting by hand: comparisons then name the exact element. Remove them at the end.'),
     useModel: z.boolean().default(false).describe('Let the configured model propose edits for what cannot be corrected by rule. Off unless the user enabled a model and sharing.'), waitSeconds: z.number().min(0).max(300).default(40),
   }, async ({ waitSeconds, ...a }) => {
-    need('write', 'Writing files is switched off');
+    // A page that exists is compared without writing. Corrections are left out then.
+    if (a.mode === 'generate') need('write', 'Writing files is switched off');
     if (a.mode === 'generate' && !a.url && inspect(a.project).profile.framework?.name !== 'HTML') need('run', 'Running the project is switched off');
     const run = workflows.start({ ...a, project: rootOf(a.project), browser: a.browser ?? config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, maxIterations: a.maxIterations ?? config.settings.maxIterations, criteria: { ...config.settings.criteria, ...a.criteria }, images: a.images ?? (a.mode === 'existing' || a.url ? config.settings.images : 'exact') } as WorkflowInput);
     await workflows.wait(run.id, waitSeconds * 1000);
@@ -545,7 +547,7 @@ export function createPlatform(config: Config): Platform {
   }, async (a) => {
     const r = loadReport(a.reportId);
     await open(r.design.id);
-    const run = workflows.start({ project: rootOf(a.project), design: r.design.id, nodeId: r.design.nodeId, mode: 'existing', url: r.environment.url, rootSelector: r.environment.rootSelector ?? undefined, browser: r.environment.browser, colorScheme: r.environment.colorScheme === 'dark' ? 'dark' : 'light', device: r.environment.device, scale: r.environment.deviceScaleFactor, maxIterations: a.maxIterations ?? config.settings.maxIterations, criteria: config.settings.criteria, images: r.pictures?.rule ?? config.settings.images, useModel: a.useModel });
+    const run = workflows.start({ project: rootOf(a.project), design: r.design.id, nodeId: r.design.nodeId, mode: 'existing', whole: true, url: r.environment.url, rootSelector: r.environment.rootSelector ?? undefined, browser: r.environment.browser, colorScheme: r.environment.colorScheme === 'dark' ? 'dark' : 'light', device: r.environment.device, scale: r.environment.deviceScaleFactor, maxIterations: a.maxIterations ?? config.settings.maxIterations, criteria: config.settings.criteria, images: r.pictures?.rule ?? config.settings.images, useModel: a.useModel });
     await workflows.wait(run.id, a.waitSeconds * 1000);
     return describeRun(store, run.id);
   }, { writes: true, needs: 'write' });

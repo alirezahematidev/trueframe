@@ -66,9 +66,11 @@ What happens then:
    work that is not committed yet, and which components the running page draws. The agent reads
    them, decides, and tells you.
 3. **The change.** The agent writes it, in the way of the code around it.
-4. **Is it right?** `visual_check_component` compares every state with the component on the running
-   page. The page may show real texts and pictures. What is compared is type, colours, corners,
-   sizes and the space between things, and each difference is named with its element. See
+4. **Is it right?** `visual_check_component` takes the link and a page of the running app. Nobody
+   has to say where the component is: it is found on the page by what it is made of, and each
+   state of the design is compared with the element that shows it. The page may show real texts
+   and pictures. What is compared is type, colours, corners, sizes and the space between things,
+   and each difference is named with its element. See
    [checking a component](docs/visual-testing.md#a-component-with-real-data).
 
 All of it can be watched. Open the app in the dashboard before you start: the agent's work

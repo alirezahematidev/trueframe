@@ -18,6 +18,12 @@ export interface Look {
 }
 
 export const hex = (s: string | null | undefined): string | null => { const c = parseColor(s ?? ''); return c && c[3] > 0.05 ? `#${c.slice(0, 3).map((v) => Math.round(v!).toString(16).padStart(2, '0')).join('')}`.toUpperCase() : null; };
+/** A colour that fills something, with how much of what lies behind shows through. A see-through black is no black. */
+export const paint = (s: string | null | undefined): string | null => {
+  const c = parseColor(s ?? '');
+  const solid = hex(s);
+  return !c || !solid ? null : c[3] >= 0.98 ? solid : `${solid}${Math.round(c[3] * 255).toString(16).padStart(2, '0').toUpperCase()}`;
+};
 /** As good as all of it, so its colour is the colour of the whole. */
 const covers = (a: Rect, whole: Rect) => {
   const w = Math.min(a.x + a.width, whole.x + whole.width) - Math.max(a.x, whole.x);
@@ -49,7 +55,7 @@ export function lookOfNode(root: DesignNode, inside: DesignNode[]): Look {
     else if (drawn || pictured || n.inferences.some((i) => i.property === 'role' && i.value === 'icon')) look.icon = true;
     if (drawn || !covers(b, box)) continue;
     const top = fills.at(-1);
-    if (top) look.fill = top.kind === 'image' ? 'picture' : top.kind === 'solid' ? hex(top.hex) ?? look.fill : 'gradient';
+    if (top) look.fill = top.kind === 'image' ? 'picture' : top.kind === 'solid' ? paint(top.hex) ?? look.fill : 'gradient';
     const stroke = n.style.strokes.find((s) => s.visible && s.hex);
     const width = Math.max(0, ...(n.style.strokeWeights ?? []));
     if (stroke && width) look.border = { width, color: hex(stroke.hex) ?? '#000000' };
@@ -76,7 +82,7 @@ export function lookOfElement(root: ElementInfo, inside: ElementInfo[]): Look {
     if (e.picture) { if (e.picture.kind === 'svg' || small(e.rect)) look.icon = true; else look.picture = true; }
     if (!covers(e.rect, box) || e.picture?.kind === 'svg') continue;
     const image = s['background-image'] ?? 'none';
-    const fill = e.picture ? 'picture' : image !== 'none' ? 'gradient' : hex(s['background-color']);
+    const fill = e.picture ? 'picture' : image !== 'none' ? 'gradient' : paint(s['background-color']);
     if (fill) look.fill = fill;
     const color = hex(s['border-top-color']);
     const width = Math.max(...['top', 'right', 'bottom', 'left'].map((d) => number(s[`border-${d}-width`])));

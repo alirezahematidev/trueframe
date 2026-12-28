@@ -12,6 +12,7 @@ import {
   Copy,
   Expand,
   Eye,
+  Globe,
   EyeOff,
   File,
   FilePen,
@@ -110,6 +111,7 @@ const ICONS = {
   motion: Sparkles,
   note: StickyNote,
   device: Smartphone,
+  globe: Globe,
 } as const;
 export type IconName = keyof typeof ICONS;
 export const Icon = ({ name, size = 16 }: { name: IconName; size?: number }) => {

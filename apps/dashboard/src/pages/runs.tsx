@@ -11,10 +11,12 @@ import {
   Combobox,
   Disclosure,
   LinkButton,
+  Named,
   NumberField,
   numberError,
   Select,
   Switch,
+  TextArea,
   TextField,
 } from '../controls.tsx';
 import { FrameChoice, framesIn, type Choice } from '../frames.tsx';
@@ -39,6 +41,7 @@ import {
 } from '../ui.tsx';
 import { AgentRun } from './agent-run.tsx';
 import { RunTable } from './overview.tsx';
+import { PartsRun } from './parts-run.tsx';
 import type { State } from './settings.tsx';
 
 export type Run = ReturnType<typeof describeRun> & { events: RunEvent[]; pictures: Pictures | null };
@@ -115,7 +118,7 @@ const MODES = [
   {
     value: 'existing',
     label: 'Check a page that exists',
-    detail: 'Compares a running page with the frame, and corrects code that has the design’s node names.',
+    detail: 'Finds on a running page what the link shows, and compares each state with the element that shows it.',
   },
 ] as const;
 const STYLES = [
@@ -125,6 +128,11 @@ const STYLES = [
   { value: 'tailwind', label: 'Tailwind' },
 ] as const;
 
+const DEVICES = [
+  { value: '', label: 'As the design is drawn' },
+  { value: 'phone', label: 'A phone' },
+  { value: 'desktop', label: 'A desktop' },
+] as const;
 const IMAGES = [
   { value: '', label: 'By default' },
   { value: 'placeholder', label: 'May differ from the design' },
@@ -142,9 +150,11 @@ function NewRun({ query }: { query: URLSearchParams }) {
   const [choice, setChoice] = useState<{ of: string; frames: Choice[] }>();
   const [v, set] = useState({
     design: query.get('d') ?? '',
-    mode: 'generate' as 'generate' | 'existing',
-    url: '',
+    mode: (query.get('u') ? 'existing' : 'generate') as 'generate' | 'existing',
+    url: query.get('u') ?? '',
+    about: query.get('a') ?? '',
     rootSelector: '',
+    device: '' as (typeof DEVICES)[number]['value'],
     name: '',
     directory: '',
     styling: '' as (typeof STYLES)[number]['value'],
@@ -162,7 +172,7 @@ function NewRun({ query }: { query: URLSearchParams }) {
   const s = settings.data;
   const may = (p: string) => s?.effective.permissions.includes(p) ?? true;
   const missing = [
-    ...(may('write') ? [] : ['write']),
+    ...(v.mode === 'existing' || may('write') ? [] : ['write']),
     ...(v.mode === 'generate' && project.framework && project.framework !== 'HTML' && !may('run') ? ['run'] : []),
   ];
   const errors: Partial<Record<keyof typeof v, string | undefined>> = {
@@ -200,7 +210,7 @@ function NewRun({ query }: { query: URLSearchParams }) {
       }
       const own =
         v.mode === 'existing'
-          ? { url: t(v.url), rootSelector: t(v.rootSelector) }
+          ? { url: t(v.url), about: t(v.about), rootSelector: t(v.rootSelector), device: v.device || undefined }
           : {
               name: t(v.name),
               directory: t(v.directory),
@@ -253,7 +263,11 @@ function NewRun({ query }: { query: URLSearchParams }) {
               onChange={on('design')}
               error={say('design')}
               placeholder="https://www.figma.com/design/…?node-id=…"
-              hint="Of one frame. Recent frames are suggested."
+              hint={
+                v.mode === 'existing'
+                  ? 'Of a screen, of a component, or of the sheet that explains one.'
+                  : 'Of one frame. Recent frames are suggested.'
+              }
               options={
                 recent?.designs.filter((d) => d.nodeId).map((d) => ({ value: d.id, label: d.name, detail: d.id })) ?? []
               }
@@ -267,24 +281,25 @@ function NewRun({ query }: { query: URLSearchParams }) {
               </div>
             )}
             {v.mode === 'existing' ? (
-              <div className="fields">
+              <>
                 <TextField
                   label="Page address"
+                  icon="globe"
                   value={v.url}
                   onChange={on('url')}
                   error={say('url')}
                   placeholder="http://localhost:3000/page"
-                  hint="It must be running already."
+                  hint="Of a page that shows what you built. It must be running already."
                 />
-                <TextField
-                  label="Element to compare"
-                  mono
-                  value={v.rootSelector}
-                  onChange={on('rootSelector')}
-                  placeholder="main .card"
-                  hint="A CSS selector. The whole page if empty."
+                <TextArea
+                  label="What to compare"
+                  value={v.about}
+                  onChange={on('about')}
+                  max={500}
+                  placeholder="The product card with a discount, and the one that is sold out"
+                  hint="Optional, in your own words. The element is found on the page by itself; your words choose among the states the design shows."
                 />
-              </div>
+              </>
             ) : (
               <div className="fields three">
                 <TextField
@@ -326,6 +341,19 @@ function NewRun({ query }: { query: URLSearchParams }) {
                     error={say('scale')}
                   />
                 </div>
+                {v.mode === 'existing' && (
+                  <div className="fields">
+                    <Select label="Open the page as" options={DEVICES} value={v.device} onChange={on('device')} />
+                    <TextField
+                      label="Element to compare"
+                      mono
+                      value={v.rootSelector}
+                      onChange={on('rootSelector')}
+                      placeholder="Found by itself"
+                      hint="A CSS selector, if the wrong element was found."
+                    />
+                  </div>
+                )}
                 <Select
                   label="Pictures on the page"
                   hint={
@@ -441,6 +469,7 @@ function RunView({ id }: { id: string }) {
       </Page>
     );
   if (r.agent) return <AgentRun r={r} agent={r.agent} error={error} reload={reload} />;
+  if (r.parts) return <PartsRun r={r} parts={r.parts} error={error} reload={reload} />;
   const live = r.status === 'running' && !r.interrupted;
   const pending = r.approvals.filter((a) => a.status === 'pending');
   const approved = r.approvals.filter((a) => a.status === 'approved').length;
@@ -881,7 +910,9 @@ export function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
                 <time>{new Date(e.at).toLocaleTimeString([], { hour12: false })}</time>
                 <b>{e.kind}</b>
                 <div>
-                  <span dir="auto">{e.message}</span>
+                  <span>
+                    <Named>{e.message}</Named>
+                  </span>
                   {Object.keys(e.data).length > 0 && (
                     <Disclosure small title="Details">
                       <pre>{JSON.stringify(e.data, null, 2)}</pre>

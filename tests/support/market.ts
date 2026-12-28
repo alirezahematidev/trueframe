@@ -43,7 +43,7 @@ export async function market() {
   fonts.pages['/x'] = '<p>x';
   figma.state.render = Buffer.from((await b.capture({ url: `${fonts.url}/x`, width: 40, height: 40 })).png);
   await b.close();
-  for (const id of ['40:1', '41:1', '41:2', '41:3', '42:1']) figma.state.drawable.add(id);
+  for (const id of ['40:1', '41:1', '41:2', '41:3', '42:1', '60:1', '61:1', '61:2', '62:1', '62:2', '63:1', '63:2']) figma.state.drawable.add(id);
   // Like many apps, it looks at who asks, not at how wide the window is.
   const pages: Record<string, ListOptions> = {};
   const site = await serve(async (req, res) => {

@@ -121,7 +121,7 @@ test('a new link begins new work, and what belongs together stays together', asy
   expect(runs()).toHaveLength(1);
   // A mistake is shown until something works.
   expect(await call('visual_check_component', { design: designId, nodeId: '40:1', url: 'http://127.0.0.1:9/', component: 'X' })).toMatchObject({ failed: true });
-  expect(agent().failed).toMatchObject({ message: expect.stringContaining('several states') });
+  expect(agent().failed).toMatchObject({ message: expect.stringContaining('Could not open') });
   await call('project_get_conventions', {});
   expect(agent().failed).toBeNull();
 

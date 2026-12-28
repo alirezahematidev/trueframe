@@ -79,9 +79,9 @@ If your app draws such parts itself, set `deviceParts` to `build`
 ## A component with real data
 
 `visual_compare_frame` needs a page that shows what the design shows. A running app does not: a
-product card shows another product. `visual_check_component` is made for that. It takes one state
-of a component in the design, finds the component on the page by its name in the code or by a
-selector, and compares what does not depend on the data:
+product card shows another product. `visual_check_component` is made for that. It takes a link and
+the address of a page, finds on the page what the link shows, and compares what does not depend
+on the data:
 
 | Compared | Not compared |
 | --- | --- |
@@ -91,8 +91,27 @@ selector, and compares what does not depend on the data:
 | Space between neighbours, and to the edges | Width and height of the whole, which are only told |
 | What only one of both has, and how often things repeat | Other states, and what happens on hover or press |
 
-- **Which one on the page.** Of several, it takes the one that shows most of what the state
-  shows, and says which. `nth` or a selector chooses another.
+- **Where it is on the page.** Nobody has to say. Elements of about the size of the design are
+  compared with it, and the one that shows most of it is taken: the card itself, not the cell or
+  the link around it. The answer names the element and has its picture, so that you can see that
+  it is the right one. If it is not, `component` (its name in the code) or `selector` says which.
+  What is compared is often what is not finished: a card that lacks a third of its design is
+  still found, and what it lacks is listed as only in the design.
+- **Which state.** A link to a sheet or to a set of variants shows several states. Each element
+  is given to the state it shows most of, and each state is compared with the best of its
+  elements. A page seldom shows all of them: those that were not compared are listed in `leftOut`,
+  each with the reason, and no other element is compared in their place. `nodeId` names one state,
+  and `about` chooses by words ("the card that is sold out"), among what the design itself calls
+  its states.
+- **Pieces of a component.** A sheet often explains the pieces of its component one by one: the
+  price, the badges, the heart. By itself, a price looks like many rows of text on a page. So a
+  piece is only looked for inside of the component, where that was found, and at the place where
+  the component has it. It is compared by itself when one element of the page holds just that
+  piece. Otherwise it stays a part of the comparison of the component, and `leftOut` says so.
+- **Two examples that show the same.** Where nothing that is compared tells one state from another
+  in the design, such as a switch that changes nothing in the drawing, the second one is not
+  compared again, and that is said too.
+- **Which one of several.** With one state, `nth` chooses another of the elements that show it.
 - **Which part is which.** Parts are paired by the same words, else by place and look. A pair that
   was found by its place can be wrong, so every difference has a confidence, all pairs are listed,
   and `parts` corrects one.
@@ -101,7 +120,32 @@ selector, and compares what does not depend on the data:
   is given beside it. `matches` speaks for what was compared, not for what was not.
 
 Naming a component needs the development server of a React, Vue or Svelte app. A selector works
-everywhere.
+everywhere, and so does finding it by what it is made of.
+
+What finding it that way cannot do: tell two components apart that are built alike, such as a
+product card and an advertisement made of a picture, a line of text and a price. And a state
+that only differs in what is not compared, such as the words, is not told from its neighbour.
+A piece of two or three parts can be paired with something else that stands in its place.
+The pictures in the answer are there for that.
+
+### From the dashboard
+
+**Workflows → New workflow → Check a page that exists** does the same without an agent. Give the
+Figma link and the address of a running page, and say in your own words what should be compared
+if the link shows more than you mean. The result shows each state of the design beside the
+element that was taken for it, what differs between the two, and which states were not compared,
+with the reason. **Check again** repeats it after a change.
+
+What the link leads to decides what happens:
+
+| The link shows | What is compared |
+| --- | --- |
+| A sheet that explains a component, or its variants | Each state with the element on the page that shows it |
+| One component, or a part of a screen | The same, with one state. If the page shows nothing else, such as the preview of a generated component, the two are compared as a whole |
+| A screen | The whole page, pixel by pixel and element by element, as `visual_compare_frame` does |
+
+Only a comparison as a whole corrects code, and only where writing is allowed. The others
+list what differs.
 
 ### Phones
 

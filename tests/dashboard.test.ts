@@ -642,6 +642,84 @@ test('what an agent does with a design is watched while it does it', async ({ ex
   expect(readFileSync(file, 'utf8')).toContain('// three');
   expect(wrong).toEqual([]);
 }, 60_000);
+
+test('a link, a page and a few words are enough: each state is shown beside the element that was taken for it', async ({ expect, onTestFinished }) => {
+  const m = await market();
+  const mine = createPlatform(loadConfig(m.env, m.shop, { root: m.shop }));
+  const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const w = await context.newPage();
+  onTestFinished(async () => { await context.close(); await own.close(); await mine.close(); await m.close(); });
+  w.setDefaultTimeout(15_000);
+  const wrong: string[] = [];
+  w.on('pageerror', (e) => wrong.push(String(e)));
+  w.on('console', (x) => { if (x.type() === 'error') wrong.push(x.text()); });
+  const fits = async () => { for (const width of [1280, 390]) { await w.setViewportSize({ width, height: 900 }); const [over, native] = await w.evaluate(() => [document.documentElement.scrollWidth - document.documentElement.clientWidth, document.querySelectorAll('select, details, input[type=checkbox], input[type=radio], [title]').length]); if (over || native) wrong.push(`${over} px too wide, ${native} browser controls at ${width}`); } await w.setViewportSize({ width: 1280, height: 900 }); };
+  // The tiles stand inside of cells and links, with more on the page, and their prices have the wrong colour.
+  m.pages['/search'] = { wrapped: true, css: 'b { color: #DC2626 !important }' };
+
+  await w.goto(own.loginUrl);
+  await w.getByRole('link', { name: 'New workflow' }).first().click();
+  await w.getByText('Check a page that exists').click();
+  await w.getByRole('combobox', { name: 'Figma link' }).fill(LINK);
+  await w.keyboard.press('Escape');
+  await w.getByLabel('Page address').fill(`${m.site.url}/search`);
+  // Several lines, and no selector anywhere.
+  const words = w.getByLabel('What to compare');
+  await words.fill('The cards in the results.\nNothing else on the page');
+  expect(await words.evaluate((e) => e.tagName === 'TEXTAREA' && e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+  await fits();
+  // Nothing is written, so nothing has to be allowed first.
+  expect(mine.config.permissions.has('write')).toBe(false);
+  await w.getByRole('button', { name: 'Start' }).click();
+
+  await w.locator('.found-list').waitFor();
+  expect(await w.locator('h1').textContent()).toBe('Listing tile / handover');
+  expect(await w.locator('.notice').first().textContent()).toMatch(/2 of 2 states on the page differ from the design.*1 other state of the design was not compared by itself/);
+  expect(await w.locator('.found header strong').allTextContents()).toEqual(['Default', 'Full price']);
+  expect(await w.locator('.found header .status').allTextContents()).toEqual(['1 difference', '1 difference']);
+  expect(await w.locator('.found').first().locator('.work-diffs li:not(.head)').allTextContents()).toEqual(['$ 00.00 color#111827#DC2626']);
+  // Which element it was is said, and shown: the tile, not the cell around it.
+  expect(await w.locator('.found').first().locator('p.soft').textContent()).toMatch(/Compared with body > ul > li:nth-of-type\(2\) > a.*\d+ of \d+ checks passed/);
+  expect(await w.locator('.found-pair img').count()).toBe(4);
+  const sizes = await w.locator('.found-pair').first().locator('img').evaluateAll(async (imgs) => Promise.all((imgs as HTMLImageElement[]).map(async (i) => { await i.decode(); return i.naturalWidth / i.naturalHeight; })));
+  expect(Math.abs(sizes[1]! - 178 / 266)).toBeLessThan(0.01);
+  const about = await w.locator('.work-about').textContent();
+  expect(about).toContain('A sheet that explains a component');
+  expect(about).toContain('What it is made of. Nobody named an element.');
+  expect(about).toContain('A phone, 390 px wide');
+  // The words are shown as they were said, with what came of them.
+  expect(await w.locator('.card', { hasText: 'What you asked for' }).textContent()).toMatch(/The cards in the results\.\s*Nothing else on the page.*Nothing in the design is called by these words, so every state was looked for/s);
+  expect(await w.locator('.card', { has: w.locator('.found-missing') }).textContent()).toMatch(/looks like "Default", "Full price".*Without a badge/);
+  await fits();
+  await w.locator('.found-pair').first().click();
+  expect(await w.getByRole('dialog').textContent()).toContain('Compared with body > ul > li:nth-of-type(2) > a');
+  await w.keyboard.press('Escape');
+  await w.getByRole('dialog').waitFor({ state: 'detached' });
+
+  // In the list it has a name and a verdict.
+  await w.goto(`${own.url}/#/runs`);
+  expect(await w.getByRole('row').nth(1).textContent()).toMatch(/Listing tile \/ handover.*Completed.*Fail/);
+  await w.getByRole('link', { name: 'Listing tile / handover' }).click();
+  // Once the page is corrected, the same is checked again.
+  m.pages['/search'] = { wrapped: true };
+  await w.getByRole('button', { name: 'Check again' }).click();
+  await w.getByText('All 2 states on the page match the design').waitFor();
+  expect(mine.store.listRuns()).toHaveLength(2);
+  // "Change" leads back to the form with what was entered.
+  await w.getByRole('link', { name: 'Change' }).click();
+  expect(await w.getByLabel('Page address').inputValue()).toBe(`${m.site.url}/search`);
+  expect(await w.getByLabel('What to compare').inputValue()).toContain('The cards in the results.');
+  // Words that the design knows choose, and a state the page does not show is not replaced by another.
+  await w.getByLabel('What to compare').fill('Only the one without a badge');
+  await w.getByRole('button', { name: 'Start' }).click();
+  await w.locator('.notice.bad').waitFor();
+  expect(await w.locator('.notice.bad').textContent()).toMatch(/Nothing on .* looks like what "Listing tile \/ handover" shows.*another address/);
+  expect(await w.locator('.card', { hasText: 'What you asked for' }).textContent()).toContain('The design calls one state by “without”, “badge”');
+  expect(await w.locator('.found-list').count()).toBe(0);
+  await fits();
+  expect(wrong).toEqual([]);
+}, 90_000);
 });
 
 test('a whole session, from settings to a decision, without leaving the dashboard', async () => {

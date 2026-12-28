@@ -350,7 +350,7 @@ function Check({
     </div>
   );
 }
-function Differences({ c, all = false }: { c: AgentCheck; all?: boolean }) {
+export function Differences({ c, all = false }: { c: AgentCheck; all?: boolean }) {
   const [open, set] = useState(all);
   return (
     <>

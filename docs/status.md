@@ -45,6 +45,12 @@ followed it, also after the server of the agent was started again in the middle.
   agent does with them over many designs.
 - **Watching a real agent through a whole feature.** How often it says where it is, is up to the
   agent. What its tools do is recorded either way.
+- **Finding a component by what it is made of, in other apps.** Beside the tests, it ran on one
+  real handover sheet (40 examples in 7 boards) and one real page with 20 product cards, opened
+  as a phone. The card, its heart button and its price were paired with the right elements, each
+  pair checked by eye in the pictures. 37 examples were not compared, each with its reason. On
+  the way there, pieces were paired with the wrong element several times, which is why a piece
+  is now only compared where its component has it. One page says little about others.
 - **Mock-up files of others.** The phones around the screens of the tests were drawn for the
   tests, as such files usually have them.
 - **Notes and animations of a real file.** The real frame has none. Both were tested with
@@ -54,9 +60,10 @@ followed it, also after the server of the agent was started again in the middle.
 - **The Figma plugin inside Figma.** It was tested with its real window and a real server,
   but an imitation of Figma's plugin API.
 - **The language model with a real account.** It was tested against an imitation.
-- **The CI and release workflows.** They have not run on GitHub yet, so Linux and Intel Macs
-  are untested too, and nothing was published to npm. The way files are watched on Linux was
-  only tested on macOS.
+- **The CI and release workflows.** CI ran on GitHub. On Linux, five tests of the last run that
+  was looked at failed (one of the dashboard, four of building for a device) and were not
+  looked into yet. The release workflow has not run, and nothing was published to npm. The way
+  files are watched on Linux was only tested on macOS.
 - **Figma's real limits.** Staying below them, waiting and refusals were tested against an
   imitation that answers as Figma documents it.
 - **Reconnecting inside Claude Code.** It was tested through the protocol, with a client that

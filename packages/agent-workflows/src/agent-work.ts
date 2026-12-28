@@ -5,7 +5,8 @@ import { normalizeNodeId, parseFigmaUrl } from '@pixelforge/figma-rest';
 import { Since, watchProject, type FileChange } from '@pixelforge/project-analyzer';
 import { PixelForgeError } from '@pixelforge/shared-types';
 import type { Run, Store } from '@pixelforge/storage';
-import type { Brief, Shown } from './brief.ts';
+import type { Brief } from './brief.ts';
+import { answerOf, labelOf, type StateCheck } from './link-check.ts';
 
 export const alive = (pid: number | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 
@@ -29,6 +30,8 @@ export interface AgentCheck {
   /** How much was open after each check of it, the oldest first. */
   history: number[];
   pictures: { reference: string; actual: string } | null; reportId: string | null;
+  /** The element on the page that it was compared with, and how that was chosen. `looks`: found by what it is made of. */
+  element: string | null; foundBy: 'looks' | 'name' | 'selector' | null;
 }
 export interface AgentPlace { file: string; component: string | null; score: number; evidence: string[] }
 interface AgentState {
@@ -122,7 +125,6 @@ function inProject(root: string, file: string): string {
   return path.startsWith('..') ? file : path.split(sep).join('/');
 }
 /** What tells one state from the others. */
-const labelOf = (s: Shown): string => s.label ?? (Object.entries(s.properties).map(([k, v]) => (v === 'true' ? k : v === 'false' ? `without ${k}` : v)).join(', ') || s.name);
 
 /**
  * Follows what an agent does from a Figma link on, and keeps it as a workflow, so that a person can watch it in the dashboard.
@@ -346,14 +348,22 @@ export class AgentWork {
     this.#log(w, 'tool', first ? `Found ${many(s.places.length, 'file')} that may be meant, first ${first.file}` : 'Found no file that fits', { places: s.places.map((p) => `${p.file} (${Math.round(p.score * 100) / 100})`) });
   }
   #checked(w: Work, kind: AgentCheck['kind'], v: Json, a: Json, label: string, /** When it began: what was saved later, it may not have seen. */ at: string): void {
+    const asked = typeof a['nodeId'] === 'string' ? normalizeNodeId(a['nodeId']) : say(keyOf(a['design'])?.nodeId, 500);
+    // A link that shows several states is compared state by state, each with the element that shows it.
+    if (kind === 'component' && Array.isArray(v['states'])) {
+      for (const one of list(v['states'])) this.#compared(w, kind, say(one['nodeId'], 500), `“${say(one['label'], 80)}”`, ofComponent(one), a, at);
+      for (const m of list(v['leftOut'])) this.#log(w, 'info', `“${say(m['label'], 80)}” was not compared: ${say(m['why'], 300)}`);
+      return;
+    }
+    this.#compared(w, kind, asked, label, kind === 'component' ? ofComponent(v) : kind === 'frame' ? ofFrame(v) : ofBehaviour(v), a, at);
+  }
+  #compared(w: Work, kind: AgentCheck['kind'], nodeId: string, label: string, c: Found, a: Json, at: string): void {
     const { state: s } = w;
-    const nodeId = typeof a['nodeId'] === 'string' ? normalizeNodeId(a['nodeId']) : say(keyOf(a['design'])?.nodeId, 500);
-    const c = kind === 'component' ? ofComponent(v) : kind === 'frame' ? ofFrame(v) : ofBehaviour(v);
     const before = s.checks.find((x) => x.nodeId === nodeId && x.kind === kind);
     const check: AgentCheck = { nodeId, label: label.replace(/^“|”$/g, ''), kind, at, url: say(a['url'], 500), ...c, open: c.open.slice(0, FEW), more: Math.max(0, c.open.length - FEW) + c.more, history: [...(before?.history ?? []), c.open.length + c.more].slice(-20) };
     s.checks = [...s.checks.filter((x) => x !== before), check].slice(-60);
     const n = check.open.length + check.more;
-    this.#log(w, 'tool', `Compared ${label} with the page: ${check.result === 'matches' ? 'everything that was compared agrees' : check.result === 'differs' ? many(n, 'difference') : 'no certain difference, but something to look at'}${check.of ? ` (${check.passed} of ${check.of} checks passed)` : ''}`, { url: check.url, ...(check.open.length ? { open: check.open.map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`) } : {}) });
+    this.#log(w, 'tool', `Compared ${label} with the page: ${check.result === 'matches' ? 'everything that was compared agrees' : check.result === 'differs' ? many(n, 'difference') : 'no certain difference, but something to look at'}${check.of ? ` (${check.passed} of ${check.of} checks passed)` : ''}`, { url: check.url, ...(check.element ? { element: check.element, found: check.foundBy === 'looks' ? 'by what it is made of' : `by its ${check.foundBy}` } : {}), ...(check.open.length ? { open: check.open.map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`) } : {}) });
   }
 
   // ---- the project ----
@@ -397,32 +407,38 @@ export class AgentWork {
 /** Of a new file nothing was removed, and of a deleted one nothing is new. */
 const lines = (c: FileChange) => (c.added === null ? '' : c.change === 'added' ? ` (+${c.added})` : c.change === 'deleted' ? ` (−${c.removed})` : ` (+${c.added} −${c.removed})`);
 
-type Found = Pick<AgentCheck, 'result' | 'passed' | 'of' | 'open' | 'more' | 'pictures' | 'reportId'>;
+type Found = Pick<AgentCheck, 'result' | 'passed' | 'of' | 'open' | 'more' | 'pictures' | 'reportId' | 'element' | 'foundBy'>;
 const pair = (reference: unknown, actual: unknown): AgentCheck['pictures'] => { const id = (x: unknown) => (isJson(x) && typeof x['id'] === 'string' ? x['id'] : null); const [r, a] = [id(reference), id(actual)]; return r && a ? { reference: r, actual: a } : null; };
+/** What a comparison of one state found, as those who watch are shown it. */
+export function asCheck(c: StateCheck, url: string, before?: AgentCheck): AgentCheck {
+  const f = ofComponent({ ...answerOf(c.report), pictures: { design: { id: c.reference.id }, page: { id: c.actual.id } } });
+  return { nodeId: c.nodeId, label: c.label, kind: 'component', at: c.report.createdAt, url, ...f, open: f.open.slice(0, FEW), more: Math.max(0, f.open.length - FEW) + f.more, history: [...(before?.history ?? []), f.open.length + f.more].slice(-20) };
+}
 /** Parts of the page that have no name of their own. */
 const PART: Record<string, string> = { text: 'A text', icon: 'An icon', picture: 'A picture', box: 'A box' };
-function ofComponent(v: Json): Found {
+export function ofComponent(v: Json): Found {
   const c = isJson(v['checks']) ? v['checks'] : {};
   const of = (l: unknown) => list(l).map((d) => ({ name: say(d['name']) || 'The component', property: say(d['property'], 80), design: say(d['design'], 120), page: say(d['page'], 120) }));
   const sure = of(v['differences']);
   const result = v['result'] === 'matches' || v['result'] === 'differs' ? v['result'] : 'look';
   const loose = [...of(v['unsure']), ...list(v['onlyInDesign']).map((d) => ({ name: say(d['name']), property: 'only in the design', design: say(d['text'], 120) || 'There', page: '' })), ...list(v['onlyOnPage']).map((d) => ({ name: say(d['text'], 80) || PART[String(d['kind'])] || 'Something', property: 'only on the page', design: '', page: 'There' })), ...list(v['otherNumbers']).map((d) => ({ name: say(d['name']), property: 'number of them', design: say(d['design']), page: say(d['page']) }))];
   const pics = isJson(v['pictures']) ? v['pictures'] : {};
-  return { result, passed: Number(c['passed'] ?? 0), of: Number(c['of'] ?? 0), open: result === 'differs' ? sure : result === 'look' ? loose : [], more: 0, pictures: pair(pics['design'], pics['page']), reportId: null };
+  const el = isJson(v['element']) ? v['element'] : {};
+  return { result, passed: Number(c['passed'] ?? 0), of: Number(c['of'] ?? 0), open: result === 'differs' ? sure : result === 'look' ? loose : [], more: 0, pictures: pair(pics['design'], pics['page']), reportId: null, element: say(el['selector'], 300) || null, foundBy: el['foundBy'] ? 'looks' : el['component'] ? 'name' : 'selector' };
 }
 function ofFrame(v: Json): Found {
   const f = isJson(v['findings']) ? v['findings'] : {};
   const top = list(f['top']).map((d) => ({ name: say(d['nodeName']) || 'The frame', property: say(d['property'], 80), design: say(d['expected'], 120), page: say(d['actual'], 120) }));
   const art = isJson(v['artifacts']) ? v['artifacts'] : {};
   const total = Number(f['total'] ?? top.length);
-  return { result: v['verdict'] === 'pass' ? 'matches' : v['verdict'] === 'fail' ? 'differs' : 'look', passed: null, of: null, open: top, more: Math.max(0, total - top.length), pictures: pair(art['reference'], art['actual']), reportId: typeof v['reportId'] === 'string' ? v['reportId'] : null };
+  return { result: v['verdict'] === 'pass' ? 'matches' : v['verdict'] === 'fail' ? 'differs' : 'look', passed: null, of: null, open: top, more: Math.max(0, total - top.length), pictures: pair(art['reference'], art['actual']), reportId: typeof v['reportId'] === 'string' ? v['reportId'] : null , element: null, foundBy: null };
 }
 function ofBehaviour(v: Json): Found {
   const all = list(v['checks']);
   const bad = all.filter((c) => c['status'] === 'fail' || c['status'] === 'not-implemented');
   const open = (bad.length ? bad : all.filter((c) => c['status'] !== 'pass')).map((c) => ({ name: say(c['name']), property: say(c['trigger'], 80), design: say(c['action'], 120), page: say(c['detail'], 160) }));
   const passed = all.filter((c) => c['status'] === 'pass').length;
-  return { result: bad.length ? 'differs' : all.length && passed === all.length ? 'matches' : 'look', passed, of: all.length, open, more: 0, pictures: null, reportId: null };
+  return { result: bad.length ? 'differs' : all.length && passed === all.length ? 'matches' : 'look', passed, of: all.length, open, more: 0, pictures: null, reportId: null , element: null, foundBy: null };
 }
 
 export interface StateSummary { nodeId: string; label: string; /** The worst of its checks. `null`: it was not checked. */ result: AgentCheck['result'] | null; /** Files were changed after its last check. */ stale: boolean }

@@ -94,6 +94,8 @@ export function describeDesign(nodes: ReadonlyMap<string, DesignNode>, rootId: s
       if (k.nodeType === 'INSTANCE' || k.nodeType === 'COMPONENT') { shown.push(k); continue; }
       const kids = kidsOf(k);
       if (!kids.length) { boards.push(k); continue; }
+      // A page of a file has no size of its own. It only holds what is drawn on it.
+      if (!boxOf(k)) { visit(k); continue; }
       const inside = allIn(k);
       // Only words: it says something about the design, and is no part of it.
       if (k.nodeType !== 'SECTION' && inside.some((x) => x.typography) && inside.every((x) => x.typography || (x.nodeType !== 'INSTANCE' && !x.assets.length && !x.style.fills.some((f) => f.kind === 'image'))) && inside.reduce((n, x) => n + (x.typography ? textOf(x).length : 0), 0) >= 40) { written.push(k); continue; }
@@ -111,7 +113,8 @@ export function describeDesign(nodes: ReadonlyMap<string, DesignNode>, rootId: s
   else {
     visit(root);
     const screens = shown.filter((n) => n.nodeType === 'FRAME' && SCREEN(...sizeOf(n)));
-    const board = root.nodeType === 'SECTION' || root.nodeType === 'CANVAS';
+    // A whole file has no size either: it holds its pages.
+    const board = root.nodeType === 'SECTION' || root.nodeType === 'CANVAS' || !boxOf(root);
     if (root.nodeType === 'COMPONENT_SET') { kind = 'variants'; why = 'it holds the variants of one component'; }
     else if (board && screens.length && screens.length >= shown.length / 2) { kind = 'screens'; why = `it holds ${screens.length} frames that are as large as screens`; }
     else if (!board && size && SCREEN(...size)) { kind = 'screen'; why = `a frame of ${size.join('×')} is as large as a screen`; }

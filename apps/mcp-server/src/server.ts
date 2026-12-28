@@ -9,7 +9,7 @@ A Figma link is usually about a feature of an app that exists. Work out which on
 1. design_read_link: what the link shows, in which states, what the designer wrote beside them, and a picture. Look at the picture and work out what the feature is. implementation_report_progress "understood" says it in your own words.
 2. project_locate_design: files that may be meant, each with its evidence. Pass words for what you saw, in the language of the code, and the page if you know it. This is a search, not an answer: read the first files and decide. Say with "located" which files you will change and why. Ask only if two still fit after reading, or if it may be new.
 3. Change that code yourself, the way the code around it is written. Follow the "guides" that project_get_conventions names. Exact values of a state are in design_get_normalized_tree. Change what the design changes, and nothing else.
-4. visual_check_component for every state you touched, on a page that shows it. It accepts other texts and pictures than the design's. Correct what it lists and check again. Then look at both pictures yourself, for what it says it did not compare.
+4. visual_check_component with the link and a page of the running app that shows it. That is all it needs: it finds the component on the page by what it is made of, and compares each state of the design with the element that shows it. Do not ask the user for a selector or a component name. It accepts other texts and pictures than the design's. Look at both pictures of each state: first whether the right element was found, then for what it says it did not compare. Correct what it lists and check again. A state that the page does not show needs another address or other data.
 5. implementation_report_progress "done": it answers with what was measured and what was never checked. Tell the user both.
 
 If it does not exist yet: implementation_generate_code drafts it with the project's own components and tokens, as a start for your code. visual_compare_frame measures a whole screen.
@@ -46,7 +46,7 @@ Work with PixelForge:
 1. Read the link with design_read_link and tell me in two or three sentences what the feature is, and which states it has. Report it too, with a short title, so that I can follow in the dashboard.
 2. Find where it belongs with project_locate_design, read the files that fit best, and tell me which you will change and why. Report that as well. Ask me only if you cannot decide after reading, or if it seems to be new.
 3. Compare the design with what the code does today, and list what has to change. Then change it, following this project's own rules.
-4. Check every state you changed with visual_check_component on the running app, and correct what differs.
+4. Check it with visual_check_component: the link and a page of the running app are enough, it finds the component there by itself. Correct what differs, and tell me which states the page did not show.
 5. Report that you are done, and finish with what you changed, what was checked and where, and what was not.` } }],
   }));
   return server;

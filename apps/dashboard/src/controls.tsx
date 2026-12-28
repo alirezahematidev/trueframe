@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useId,
   useMemo,
@@ -306,6 +307,23 @@ export function Tabs<T extends string>({
     </div>
   );
 }
+const name = (s: string, i: number) => (
+  // The pieces of one sentence never change places.
+  // oxlint-disable-next-line react/no-array-index-key
+  <Fragment key={i}>
+    {'"'}
+    <bdi>{s}</bdi>
+    {'"'}
+  </Fragment>
+);
+/**
+ * A sentence of ours with names from a design in it. A name in another script keeps its own direction, and the
+ * sentence around it its order: without this, a line that starts with such a name is laid out backwards.
+ */
+export function Named({ children }: { children: string }) {
+  return <>{children.split(/"([^"]*)"/).map((s, i) => (i % 2 ? name(s, i) : s))}</>;
+}
+
 export function Disclosure({
   title,
   children,
@@ -446,6 +464,59 @@ export function TextField({
           >
             <Icon name={shown ? 'hidden' : 'eye'} />
           </button>
+        )}
+      </div>
+      <Hint id={id} {...f} />
+    </div>
+  );
+}
+const fit = (t: HTMLTextAreaElement | null) => {
+  if (!t) return;
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight}px`;
+};
+/** Several lines in one's own words. As tall as what is written, up to a point. */
+export function TextArea({
+  value,
+  onChange,
+  placeholder,
+  max,
+  ...f
+}: FieldProps & { value: string; onChange: (v: string) => void; placeholder?: string; max: number }) {
+  const id = useId();
+  const left = max - value.length;
+  return (
+    <div className="field">
+      {!f.hideLabel && <label htmlFor={id}>{f.label}</label>}
+      <div className={`field-box lines${f.error ? ' bad' : ''}${f.locked ? ' off' : ''}`}>
+        <textarea
+          ref={fit}
+          id={id}
+          rows={2}
+          maxLength={max}
+          dir="auto"
+          aria-label={f.hideLabel ? f.label : undefined}
+          aria-invalid={!!f.error || undefined}
+          aria-describedby={about(id, f)}
+          value={value}
+          placeholder={placeholder}
+          disabled={!!f.locked}
+          onChange={(e) => {
+            fit(e.target);
+            onChange(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            // Enter is a new line here, so the form needs another way.
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        {left <= max / 5 && (
+          <small className="left" aria-live="polite">
+            {left} left
+          </small>
         )}
       </div>
       <Hint id={id} {...f} />

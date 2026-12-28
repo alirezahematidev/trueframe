@@ -1502,12 +1502,17 @@
         },
         "mode": {
           "default": "generate",
-          "description": "\"existing\" only checks and corrects the page at url",
+          "description": "\"existing\" only checks the page at url. A link to a screen is compared with the whole page, and what differs is corrected. A link to a component, or to the sheet that explains one, is looked for on the page by what it is made of, and each state is compared with the element that shows it",
           "type": "string",
           "enum": [
             "generate",
             "existing"
           ]
+        },
+        "about": {
+          "description": "With \"existing\", in the words of the user: what of the design is to be compared, where the link shows more than that",
+          "type": "string",
+          "maxLength": 500
         },
         "name": {
           "type": "string",
@@ -1530,7 +1535,7 @@
           "description": "Page to open; must be on this machine unless its host was allowed"
         },
         "rootSelector": {
-          "description": "Capture this element instead of the viewport",
+          "description": "The element to compare, where the page is not compared as a whole. Needed only if the wrong one was found",
           "type": "string"
         },
         "browser": {
@@ -2287,7 +2292,7 @@
   },
   {
     "name": "visual_check_component",
-    "description": "Compare one state of a component in the design with that component on the running page. Made for real data: the page may show other texts and pictures, what is compared is type, colours, corners, sizes and the space between things. Returns each difference with its element, what only one side has, and both pictures. Look at them too.",
+    "description": "Compare what a link shows with the running page. You need not say where it is on the page: the component is found by what it is made of, and each state of the design is compared with the element that shows it. Made for real data: the page may show other texts and pictures, what is compared is type, colours, corners, sizes and the space between things. Returns each difference with its element, what only one side has, and both pictures. Look at them too.",
     "changesThings": true,
     "inputSchema": {
       "type": "object",
@@ -2297,25 +2302,30 @@
           "description": "Figma link, or a designId from an earlier result"
         },
         "nodeId": {
-          "type": "string",
-          "description": "The state to compare with, from design_read_link"
+          "description": "One state from design_read_link. Without it, every state that the link shows is looked for on the page",
+          "type": "string"
         },
         "url": {
           "type": "string",
           "description": "Page of the running app that shows it; must be on this machine unless its host was allowed"
         },
+        "about": {
+          "description": "If the link shows more than is meant: which part, in the words of the design, such as \"large card\" or \"price\"",
+          "type": "string",
+          "maxLength": 500
+        },
         "component": {
-          "description": "Name of the component in the code. Needs a development build of a React, Vue or Svelte app",
+          "description": "Only if the wrong element was found: name of the component in the code. Needs a development build of a React, Vue or Svelte app",
           "type": "string",
           "maxLength": 200
         },
         "selector": {
-          "description": "CSS selector instead of the name, or to choose among its uses",
+          "description": "Only if the wrong element was found: a CSS selector, instead of the name or to choose among its uses",
           "type": "string",
           "maxLength": 500
         },
         "nth": {
-          "description": "Which of several on the page. Default: the one that shows most of what the state shows",
+          "description": "Which of several on the page, with one state. Default: the one that shows most of what the state shows",
           "type": "integer",
           "minimum": 1,
           "maximum": 24
@@ -2350,7 +2360,7 @@
           "maximum": 4000
         },
         "parts": {
-          "description": "Where a pair is wrong: node ID to a CSS selector inside the component",
+          "description": "Where a pair is wrong, with one state: node ID to a CSS selector inside the component",
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -2368,6 +2378,13 @@
             "sample",
             "exact"
           ]
+        },
+        "limit": {
+          "default": 6,
+          "description": "How many states are compared at most",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         },
         "waitForSelector": {
           "type": "string",
@@ -2387,7 +2404,6 @@
       },
       "required": [
         "design",
-        "nodeId",
         "url"
       ],
       "additionalProperties": false

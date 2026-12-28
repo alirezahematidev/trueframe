@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { ListOptions } from '../fixtures/feature/page.ts';
+import { ITEMS, type ListOptions } from '../fixtures/feature/page.ts';
+import { describeRun } from '../packages/agent-workflows/src/index.ts';
 import { createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
 import { pageAt, readHistory } from '../packages/project-analyzer/src/index.ts';
 import { LINK, market } from './support/market.ts';
@@ -170,11 +171,83 @@ test('a page is brought into its state first, and opened as what the design is f
   expect(large.body.error.code).toBe('component_not_on_page');
 }, 60_000);
 
+const looks = (path: string, o: ListOptions, args: object = {}) => { m.pages[path] = o; return call('visual_check_component', { design: LINK, url: m.site.url + path, pictures: false, ...args }); };
+interface Seen { label: string; result: string; element: { selector: string; foundBy?: string }; size: { page: number[] }; differences: { name: string; property: string }[] }
+test('a link and a page are enough: each state is found by what it is made of', async () => {
+  const { body: r, pictures } = await looks('/looks', {}, { pictures: true });
+  expect(r).toMatchObject({ result: 'matches', says: '2 of 3 states were found on the page and compared: 2 match', foundBy: expect.stringContaining('made of'), window: { openedAs: 'phone', width: 390 } });
+  // The tile with a badge and an old price shows the first state, and the one with neither the last.
+  expect(r.states.map((s: Seen) => [s.label, s.result, s.element.selector])).toEqual([['Default', 'matches', 'body > ul > li:nth-of-type(2)'], ['Full price', 'matches', 'body > ul > li:nth-of-type(3)']]);
+  expect(r.states[0].element.foundBy).toContain('nobody named it');
+  // No tile is without a badge and with an old price, and none is taken for one.
+  expect(r.leftOut).toEqual([{ nodeId: '41:2', label: 'Without a badge', why: expect.stringContaining('"Default", "Full price"') }]);
+  expect(pictures).toBe(4);
+  // Mistakes are found on the elements that were chosen.
+  const { body: w } = await looks('/looks-wrong', { css: 'b { color: #DC2626 !important; font-size: 17px !important } .badge { border-radius: 0 !important }' });
+  expect(w.result).toBe('differs');
+  expect(w.states.map((s: Seen) => [s.label, s.differences.map((d) => `${d.name} ${d.property}`).sort()])).toEqual([['Default', ['$ 00.00 color', '$ 00.00 font-size', 'Badge border-radius']], ['Full price', ['$ 00.00 color', '$ 00.00 font-size']]]);
+}, 60_000);
+
+test('a tile inside of what an app puts around it is found, and a page without one says so', async () => {
+  const [{ body: r }, none] = await Promise.all([looks('/wrapped', { wrapped: true }), looks('/none', { items: [], wrapped: true })]);
+  // Neither the cell around it nor the link, which are larger or the same.
+  expect(r.states.map((s: Seen) => [s.label, s.result, s.size.page])).toEqual([['Default', 'matches', [178, 266]], ['Full price', 'matches', [178, 248]]]);
+  for (const s of r.states as Seen[]) expect(s.element.selector).toMatch(/li:nth-of-type\(\d\) > a(?: > div)?$/);
+  expect(none.body.error).toMatchObject({ code: 'component_not_on_page', message: expect.stringContaining('Nothing on this page looks like') });
+}, 60_000);
+
+test('what is not finished is still found, and a piece is compared where its component has it', async () => {
+  const { body: r } = await looks('/redesign', {}, { design: LINK.replace('40-1', '60-1') });
+  const by = Object.fromEntries((r.states as (Seen & { onlyInDesign: { name: string }[]; checks: { of: number } })[]).map((x) => [x.label, x]));
+  expect(Object.keys(by).sort()).toEqual(['Default', 'With an old price']);
+  // No tile on the page has tags yet. The one that shows the rest is the tile all the same, and the tags are said to be missing.
+  expect(by['Default']).toMatchObject({ result: 'look', element: { selector: 'body > ul > li:nth-of-type(2)' }, differences: [] });
+  expect(by['Default']!.onlyInDesign.map((x) => x.name).sort()).toEqual(['Indoor', 'New in', 'Oak', 'Tag', 'Tag', 'Tag']);
+  // The price is compared with what that tile has in its place, and with no other row of text on the page.
+  expect(by['With an old price']!.element.selector).toBe('body > ul > li:nth-of-type(2) > div:nth-of-type(2)');
+  expect(by['With an old price']!.checks.of).toBeGreaterThan(10);
+  const why = Object.fromEntries((r.leftOut as { label: string; why: string }[]).map((x) => [x.label, x.why]));
+  // The tags are a piece of the tile, and the tile on the page has none: nothing else is taken for them.
+  for (const tags of ['Three tags', 'Two tags']) expect(why[tags]).toBe('It is compared as a part of "Listing tile v2". Most of its own parts are not on this page, and are listed there');
+  // The same tile twice with another name under it: the second one is not counted as a state that is missing.
+  expect(why['Chosen']).toBe('Nothing that is compared tells it from "Default" in the design');
+  expect(why['At full price']).toContain('"With an old price"');
+}, 60_000);
+
+test('words choose among the states of a design, and never an element that shows another one', async () => {
+  const [one, absent, unknown] = await Promise.all([looks('/said', {}, { about: 'the tile at full price' }), looks('/said', {}, { about: 'Only the one without a badge' }), looks('/said', {}, { about: 'the footer' })]);
+  // Every state is called by "tile" and "price", so those choose nothing.
+  expect(one.body).toMatchObject({ result: 'matches', about: '"full" chose 1 of 3 states', element: { selector: 'body > ul > li:nth-of-type(3)' } });
+  // The page has no such tile. The one with a badge is not compared in its place.
+  expect(absent.body.error).toMatchObject({ code: 'component_not_on_page', message: expect.stringContaining('The page shows it in no such state') });
+  expect(unknown.body).toMatchObject({ about: 'Nothing in the design is called like "the footer", so every state was looked for', states: [{ label: 'Default' }, { label: 'Full price' }] });
+}, 60_000);
+
+test('a check of a page that exists looks for one component on a large page, and compares a page that shows nothing else as a whole', async () => {
+  m.pages['/large'] = { wrapped: true };
+  m.pages['/alone'] = { items: [ITEMS[1]!], css: 'ul { padding: 0 !important } header { display: none }' };
+  const run = async (path: string) => {
+    const r = p.workflows.start({ design: LINK, nodeId: '41:1', project: shop, mode: 'existing', url: m.site.url + path, browser: 'chromium', colorScheme: 'light' });
+    await p.workflows.wait(r.id, 50_000);
+    return { ...describeRun(p.store, r.id), said: p.store.listEvents({ runId: r.id }).map((e) => e.message) };
+  };
+  // One at a time: a project has one workflow at work.
+  const large = await run('/large');
+  const alone = await run('/alone');
+  expect(large).toMatchObject({ status: 'completed', stage: 'report', verdict: 'pass', parts: { kind: 'component', by: 'looks', about: null, states: [{ nodeId: '41:1' }], missing: [], checks: [{ nodeId: '41:1', result: 'matches', foundBy: 'looks', element: 'body > ul > li:nth-of-type(2) > a', pictures: { reference: expect.any(String), actual: expect.any(String) } }] } });
+  expect(large.said).toContain('Finished: pass');
+  // Its pictures are kept with the workflow, and go when it goes.
+  expect(p.store.listArtifacts(p.store.getRun(large.runId).sessionId).map((a) => a.id)).toEqual(expect.arrayContaining(Object.values(large.parts!.checks[0]!.pictures!)));
+  // Such a page is what a generated component is shown on: there the frame is compared, and corrected where that is allowed.
+  expect(alone.parts).toBeNull();
+  expect(alone.said).toEqual(expect.arrayContaining(['The page shows nothing but this, so the two are compared as a whole, and what differs can be corrected', 'Writing files is switched off, so nothing is corrected. What differs is listed.']));
+}, 90_000);
+
 test('whoever asks for the wrong thing is told what there is', async () => {
-  const [sheet, name, many, neither, selector] = (await Promise.all([{ nodeId: '40:1' }, { component: 'Listing' }, { nth: 9 }, { component: undefined }, { component: undefined, selector: 'li[' }].map((a) => check('/right', {}, a)))).map((r) => r.body.error);
-  expect(sheet).toMatchObject({ code: 'not_one_state', hint: expect.stringContaining('41:2 (Without a badge)') });
+  const [name, many, selector, screens] = (await Promise.all([...[{ component: 'Listing' }, { nth: 9 }, { component: undefined, selector: 'li[' }].map((a) => check('/right', {}, a)), call('visual_check_component', { design: LINK.replace('?node-id=40-1', ''), url: `${m.site.url}/right` })])).map((r) => r.body.error);
   expect(name).toMatchObject({ code: 'component_not_on_page', hint: expect.stringContaining('Close to that name: ListingTile') });
   expect(many.message).toContain('only 3 of ListingTile');
-  expect(neither.code).toBe('invalid_arguments');
   expect(selector.code).toBe('bad_selector');
+  // A link to a whole file names what there is to compare.
+  expect(screens).toMatchObject({ code: 'not_one_state', message: expect.stringContaining('a whole file'), hint: expect.stringMatching(/^Compare one of its frames: \d+:\d+ \(/) });
 }, 60_000);

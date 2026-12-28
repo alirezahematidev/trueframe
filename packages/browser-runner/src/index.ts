@@ -74,6 +74,16 @@ export function assertAllowedUrl(raw: string, allowedHosts: string[] = []): URL 
   return u;
 }
 
+export type ElementCaptureOptions = Omit<CaptureOptions, 'rootSelector' | 'fullPage' | 'mask' | 'scrollY'> & {
+  /** Pressed first, in this order, to bring the page into the state that is wanted. */
+  click?: string[] | undefined;
+  /** Only elements that this selector finds. `pick` gets their numbers. */
+  among?: string | undefined;
+  /** Parts of the element by any name, each with a selector that is looked for inside it. */
+  parts?: Record<string, string> | undefined;
+};
+export type ElementCapture = Capture & { root: ElementInfo; /** What the selectors of `parts` found. */ parts: Map<string, number | null>; /** Colour that it lies on. */ behind: string | null };
+
 /** Keeps one browser per engine open; every capture gets a fresh, isolated context. */
 export class BrowserRunner {
   readonly #browsers = new Map<BrowserName, Promise<Browser>>();
@@ -221,14 +231,14 @@ export class BrowserRunner {
    * One element of a page, picked from all that is on it once it is there. For what has no address of its own,
    * such as the third card of a list. `pick` gets everything on the page, with the components that drew it.
    */
-  async captureElement(o: Omit<CaptureOptions, 'rootSelector' | 'fullPage' | 'mask' | 'scrollY'> & {
-    /** Pressed first, in this order, to bring the page into the state that is wanted. */
-    click?: string[] | undefined;
-    /** Only elements that this selector finds. `pick` gets their numbers. */
-    among?: string | undefined;
-    /** Parts of the element by any name, each with a selector that is looked for inside it. */
-    parts?: Record<string, string> | undefined;
-  }, pick: (all: ElementInfo[], among: number[]) => number): Promise<Capture & { root: ElementInfo; /** What the selectors of `parts` found. */ parts: Map<string, number | null>; /** Colour that it lies on. */ behind: string | null }> {
+  async captureElement(o: ElementCaptureOptions, pick: (all: ElementInfo[], among: number[]) => number): Promise<ElementCapture> {
+    const [one] = await this.captureElements(o, (all, among) => [pick(all, among)]);
+    if (!one) throw new PixelForgeError('selector_not_found', 'The element went away, or is outside of what the window can show');
+    return one;
+  }
+
+  /** The same for several elements of one page, which is opened once. `null` for one that went away meanwhile. */
+  async captureElements(o: ElementCaptureOptions, pick: (all: ElementInfo[], among: number[]) => number[]): Promise<(ElementCapture | null)[]> {
     const name = o.browser ?? 'chromium';
     return this.#visit(o, false, async ({ page, browser, env, fixedTime, viewport, consoleErrors, failedRequests, warnings }) => {
       if (o.click?.length) await this.#keepIn(page, o);
@@ -237,12 +247,8 @@ export class BrowserRunner {
         await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
         await page.waitForTimeout(400);
       }
-      // A list that still loads can throw away the element that was picked. Then it is looked for once more.
-      for (let again = false; ; again = true) {
-        const all = await this.#read(page, name, null, true, [], false);
-        const among = o.among ? await this.#indexes(page, o.among) : [];
-        const root = all.elements[pick(all.elements, among)]!;
-        const at = await page.evaluateHandle((i) => (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge[i]!, root.index);
+      const shoot = async (root: ElementInfo, at: JSHandle<Element>): Promise<ElementCapture | null> => {
+        const mine: string[] = [];
         // In the middle, since headers and bars that stay in place cover the edges.
         const box = await at.evaluate(async (e) => {
           e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -256,18 +262,30 @@ export class BrowserRunner {
           for (let p = e.parentElement; p && !behind; p = p.parentElement) { const s = getComputedStyle(p); if (s.backgroundImage !== 'none') break; if (!/^rgba\(.*, 0\)$|^transparent$/.test(s.backgroundColor)) behind = s.backgroundColor; else if (!p.parentElement) behind = 'rgb(255, 255, 255)'; }
           return { behind, x: b.x, y: b.y, width: b.width, height: b.height, covered: over.length > 0, seen: Math.max(0, Math.min(b.right, innerWidth) - Math.max(b.x, 0)) * Math.max(0, Math.min(b.bottom, innerHeight) - Math.max(b.y, 0)) };
         }).catch(() => null);
-        if (!box && !again) continue;
-        if (!box || box.seen < 1) throw new PixelForgeError('selector_not_found', 'The element went away, or is outside of what the window can show');
-        if (box.covered) warnings.push('Something else on the page lies over part of it, such as a bar that stays in place or a dialog.');
-        if (box.seen < 0.95 * box.width * box.height) warnings.push('Part of it lies outside of the window, so it is not in the picture.');
+        if (!box || box.seen < 1) return null;
+        if (box.covered) mine.push('Something else on the page lies over part of it, such as a bar that stays in place or a dialog.');
+        if (box.seen < 0.95 * box.width * box.height) mine.push('Part of it lies outside of the window, so it is not in the picture.');
         const x = Math.max(0, Math.round(box.x));
         const y = Math.max(0, Math.round(box.y));
         const clip = { x, y, width: Math.max(1, Math.min(viewport.width, Math.round(box.x + box.width)) - x), height: Math.max(1, Math.min(viewport.height, Math.round(box.y + box.height)) - y) };
-        const { png, stable } = await this.#still(page, () => page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'device', clip }), warnings);
-        const own = await this.#read(page, name, at, true, warnings);
+        const { png, stable } = await this.#still(page, () => page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'device', clip }), mine);
+        const own = await this.#read(page, name, at, true, mine);
         const parts = new Map<string, number | null>();
         for (const [k, s] of Object.entries(o.parts ?? {})) parts.set(k, (await this.#indexes(page, s))[0] ?? null);
-        return { root, parts, behind: box.behind, png, stable, elements: own.elements, documentSize: own.documentSize, area: clip, consoleErrors, failedRequests, warnings, environment: this.#environment(o, page, browser, { ...env, fixedTime, viewport }, root.selector) };
+        return { root, parts, behind: box.behind, png, stable, elements: own.elements, documentSize: own.documentSize, area: clip, consoleErrors, failedRequests, warnings: mine, environment: this.#environment(o, page, browser, { ...env, fixedTime, viewport }, root.selector) };
+      };
+      // A list that still loads can throw away what was picked. Then it is looked for once more.
+      for (let again = false; ; again = true) {
+        const all = await this.#read(page, name, null, true, [], false);
+        const among = o.among ? await this.#indexes(page, o.among) : [];
+        const roots = pick(all.elements, among).map((i) => all.elements[i]!);
+        // Reading one of them numbers the elements anew, so all are taken hold of first.
+        const held = await Promise.all(roots.map((r) => page.evaluateHandle((i) => (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge[i]!, r.index)));
+        const shots: (ElementCapture | null)[] = [];
+        for (const [i, root] of roots.entries()) shots.push(await shoot(root, held[i]!));
+        if (shots.some((x) => !x) && !again) continue;
+        for (const x of shots) if (x) x.warnings = [...warnings, ...x.warnings];
+        return shots;
       }
     });
   }

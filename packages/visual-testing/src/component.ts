@@ -223,7 +223,7 @@ export function compareComponent(o: { nodes: MappedNode[]; rootId: string; eleme
   // ---- the component itself
   const [want, got] = [lookOfNode(root.node, nodes.filter((n) => n !== root).map((n) => n.node)), lookOfElement(element, inside.filter((e) => e.index !== top))];
   // Without a background of its own, it shows the one it lies on.
-  const seen = got.fill === null && want.fill?.startsWith('#') && o.behind ? { ...got, fill: hex(o.behind) } : got;
+  const seen = got.fill === null && /^#[0-9A-F]{6}$/.test(want.fill ?? '') && o.behind ? { ...got, fill: hex(o.behind) } : got;
   compareBox({ nodeId: null, name: root.node.name, selector: element.selector, confidence: 0.9 }, want, seen, check);
 
   // ---- part by part
