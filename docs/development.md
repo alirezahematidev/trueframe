@@ -102,11 +102,14 @@ release:
    it: `packages/platform/src/agents.ts` and `home.ts`.
 3. Create the secret `NPM_TOKEN` in the environment `npm` of the repository, and let that
    environment ask for your approval.
-4. The extension can be uploaded by hand: the workflow keeps one `.vsix` for each system, and the page of the
-   publisher `alirezahemmati` takes them. To let the workflow do it, create a policy there under *Trusted
-   Publishing*, with the owner and name of the repository, the file `release.yml` and the environment
-   `npm`, and set the variable `MARKETPLACE_TRUSTED` of the repository to `true`. Open VSX needs one, in the secret
-   `OVSX_PAT`, and the namespace: `npx ovsx create-namespace alirezahemmati`.
+4. The extension can be uploaded by hand: the workflow keeps one `.vsix` for each system, and both the VS Code
+   Marketplace and Open VSX take them on their pages. To let the workflow do it, set a variable of the
+   repository to `true` for each place:
+   - `MARKETPLACE_TRUSTED`, after creating a policy on the page of the publisher `alirezahemmati` under
+     *Trusted Publishing*, with the owner and name of the repository, the file `release.yml` and the
+     environment `npm`.
+   - `OPEN_VSX`, after storing the secret `OVSX_PAT` and creating the namespace:
+     `npx ovsx create-namespace alirezahemmati`.
 5. Make the repository public. npm shows where a package comes from only then, and refuses otherwise.
 
 Start the workflow by hand first (`gh workflow run release.yml`): it builds and tries everything on each
