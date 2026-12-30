@@ -1,0 +1,66 @@
+{
+  "name": "trueframe",
+  "displayName": "Trueframe",
+  "description": "From a Figma link to a checked change: connects your coding agent, finds the component a design is about, and measures the result on the running page, live beside your code.",
+  "version": "0.1.0",
+  "publisher": "alirezahemmati",
+  "license": "MIT",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/alirezahematidev/trueframe.git" },
+  "engines": { "vscode": "^1.101.0" },
+  "categories": ["AI", "Testing", "Visualization"],
+  "keywords": ["figma", "mcp", "claude", "design to code", "visual testing"],
+  "icon": "media/icon.png",
+  "galleryBanner": { "color": "#10141c", "theme": "dark" },
+  "extensionKind": ["workspace"],
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Trueframe reads the project's code and can run its scripts." },
+    "virtualWorkspaces": { "supported": false, "description": "Trueframe needs the files on disk." }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "trueframe.openDashboard", "title": "Open Dashboard", "category": "Trueframe", "icon": "$(open-preview)" },
+      { "command": "trueframe.openInBrowser", "title": "Open Dashboard in Browser", "category": "Trueframe", "icon": "$(link-external)" },
+      { "command": "trueframe.setToken", "title": "Set Figma Token", "category": "Trueframe" },
+      { "command": "trueframe.connect", "title": "Connect Agents", "category": "Trueframe" },
+      { "command": "trueframe.copyConfig", "title": "Copy MCP Configuration for Another Agent", "category": "Trueframe" },
+      { "command": "trueframe.check", "title": "Check Setup", "category": "Trueframe" }
+    ],
+    "menus": {
+      "editor/title": [{ "command": "trueframe.openInBrowser", "group": "navigation", "when": "activeWebviewPanelId == trueframe.dashboard" }]
+    },
+    "configuration": {
+      "title": "Trueframe",
+      "properties": {
+        "trueframe.openDashboard": {
+          "type": "string",
+          "enum": ["panel", "browser", "never"],
+          "enumDescriptions": ["In a panel beside your code", "In your browser", "Only when you open it yourself"],
+          "default": "panel",
+          "description": "Where the dashboard opens when an agent starts to work on a design."
+        },
+        "trueframe.connectClaudeCode": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Add Trueframe to Claude Code for all your projects, as `claude mcp add --scope user` does. Turning this off removes it again."
+        },
+        "trueframe.nodePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Full path of a Node 24 or newer to run Trueframe with. Empty: the one inside this editor."
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [{ "id": "trueframe", "label": "Trueframe" }]
+  },
+  "scripts": {
+    "vscode:uninstall": "node ./dist/uninstall.cjs",
+    "build": "vite build"
+  },
+  "dependencies": { "@trueframe/platform": "workspace:*" },
+  "devDependencies": { "@types/vscode": "1.101.0" }
+}

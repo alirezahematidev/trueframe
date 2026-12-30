@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 import type { LlmProvider, LlmRequest, LlmTurn, Message, Part, Usage } from './provider.ts';
 
 type Beta = Anthropic.Beta.Messages.BetaMessageParam;
@@ -28,16 +28,16 @@ export class AnthropicProvider implements LlmProvider {
   async turn(r: LlmRequest): Promise<LlmTurn> {
     for (let attempt = 1; ; attempt++) {
       try { return await this.#once(r); } catch (e) {
-        if (r.signal?.aborted) throw new PixelForgeError('llm_cancelled', 'The model call was cancelled');
-        if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new PixelForgeError('llm_unauthorized', `Anthropic refused the credentials: ${e.message}`, 'Sign in with `ant auth login`, or save an API key in the settings.');
+        if (r.signal?.aborted) throw new TrueframeError('llm_cancelled', 'The model call was cancelled');
+        if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new TrueframeError('llm_unauthorized', `Anthropic refused the credentials: ${e.message}`, 'Sign in with `ant auth login`, or save an API key in the settings.');
         // The SDK already retries refused and overloaded requests.
-        if (e instanceof Anthropic.RateLimitError) throw new PixelForgeError('llm_rate_limited', e.message, 'Try again later.');
+        if (e instanceof Anthropic.RateLimitError) throw new TrueframeError('llm_rate_limited', e.message, 'Try again later.');
         if (e instanceof Anthropic.APIConnectionError || !(e instanceof Anthropic.APIError)) {
           // A stream that broke off, or tool input that never became valid JSON: worth one more try.
           if (attempt < 2) continue;
-          throw new PixelForgeError('llm_unreachable', `No usable answer from Anthropic: ${(e as Error).message}`, 'If no credentials are set up, sign in with `ant auth login` or save an API key in the settings.');
+          throw new TrueframeError('llm_unreachable', `No usable answer from Anthropic: ${(e as Error).message}`, 'If no credentials are set up, sign in with `ant auth login` or save an API key in the settings.');
         }
-        throw new PixelForgeError('llm_error', `Anthropic answered ${e.status}: ${e.message}`);
+        throw new TrueframeError('llm_error', `Anthropic answered ${e.status}: ${e.message}`);
       }
     }
   }

@@ -1,11 +1,11 @@
 {
-  "name": "@pixelforge/figma-rest",
+  "name": "@trueframe/figma-rest",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "zod": "^4.6.7"
   }
 }

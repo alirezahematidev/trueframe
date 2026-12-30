@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
-import type { CoreClient, GraphClient } from '@pixelforge/core-client';
-import type { FigmaDesktopProvider } from '@pixelforge/figma-desktop';
-import { asNodesResponse, asVariablesResponse, findSnapshot, mergeSnapshot, type Conflict, type FoundSnapshot } from '@pixelforge/figma-plugin-bridge';
-import { FigmaApiError, normalizeNodeId, parseFigmaUrl, type FigmaClient } from '@pixelforge/figma-rest';
-import { PixelForgeError, type DesignNode, type Device, type GraphSummary, type ImageInfo, type Row } from '@pixelforge/shared-types';
-import type { Artifact, Store } from '@pixelforge/storage';
+import type { CoreClient, GraphClient } from '@trueframe/core-client';
+import type { FigmaDesktopProvider } from '@trueframe/figma-desktop';
+import { asNodesResponse, asVariablesResponse, findSnapshot, mergeSnapshot, type Conflict, type FoundSnapshot } from '@trueframe/figma-plugin-bridge';
+import { FigmaApiError, normalizeNodeId, parseFigmaUrl, type FigmaClient } from '@trueframe/figma-rest';
+import { TrueframeError, type DesignNode, type Device, type GraphSummary, type ImageInfo, type Row } from '@trueframe/shared-types';
+import type { Artifact, Store } from '@trueframe/storage';
 import { createHash } from 'node:crypto';
 import { asVariables, each, nameByLists, nameVariables, readCode, sameFile, variablesIn, worthAsking, type Json, type Naming } from './desktop.ts';
 import { LinkedLayers, type Linked } from './linked.ts';
@@ -82,7 +82,7 @@ export class DesignSource {
   #requireRest(): FigmaClient {
     const rest = this.#rest();
     if (!rest) {
-      throw new PixelForgeError('figma_token_missing', 'No Figma token is configured',
+      throw new TrueframeError('figma_token_missing', 'No Figma token is configured',
         'Set FIGMA_TOKEN to a personal access token with file_content:read, or use provider "desktop" with the file open in Figma.');
     }
     return rest;
@@ -159,7 +159,7 @@ export class DesignSource {
     return this.#load({ id, fileKey, version, nodeId, sources, depthLimit, conflicts: m.conflicts }, this.#keep(`merged:${id}`, m.response), useVariables ? this.#keep(`merged:${id}#variables`, asVariablesResponse(snapshot.snapshot)) : variables.path, snapshot.artifactId);
   }
 
-  /** Something PixelForge put together, kept under a key that belongs to its design. */
+  /** Something Trueframe put together, kept under a key that belongs to its design. */
   #keep(key: string, value: unknown): string { return this.#store.cachePut(key, Buffer.from(JSON.stringify(value)), 'application/json'); }
 
   /** True when the desktop app could not help before, and might now. */
@@ -194,15 +194,15 @@ export class DesignSource {
       const named = !names || !!stored?.code;
       try {
         const [motion, code, list] = await Promise.all([
-          stored?.motion ?? app.getMotion(nodeId).catch((e: unknown) => { if ((e as PixelForgeError).code === 'figma_desktop_unavailable') throw e; still = (e as Error).message; return null; }),
+          stored?.motion ?? app.getMotion(nodeId).catch((e: unknown) => { if ((e as TrueframeError).code === 'figma_desktop_unavailable') throw e; still = (e as Error).message; return null; }),
           named ? stored?.code ?? null : app.getCode(nodeId), named ? null : app.getVariables(nodeId),
         ]);
         answer = { code, lists: list ? [[nodeId, list]] : stored?.lists ?? [], motion };
         // Only the layers tell which file is open.
         if (code === null && readMotion(motion).size) answer.code = await app.getCode(nodeId);
-        if (answer.code !== null && !sameFile(root, readCode(answer.code))) throw new PixelForgeError('another_file', 'another file is open in the Figma desktop app, or an older state of this one. Open this file there, and open the design again');
+        if (answer.code !== null && !sameFile(root, readCode(answer.code))) throw new TrueframeError('another_file', 'another file is open in the Figma desktop app, or an older state of this one. Open this file there, and open the design again');
       } catch (e) {
-        if (!(e instanceof PixelForgeError)) throw e;
+        if (!(e instanceof TrueframeError)) throw e;
         const missing = names ? 'names of variables and animations' : 'animations';
         return { sources: [say('all', 'unavailable', `${missing} are not known: ${e.code === 'figma_desktop_unavailable' ? 'the Figma desktop app does not run, or its MCP server is off' : e.message}`)] };
       }
@@ -235,7 +235,7 @@ export class DesignSource {
     each(root, (n) => {
       const nid = String(n['id']);
       const m = motion.get(nid);
-      if (m) { n['pixelforgeMotion'] = m; added++; }
+      if (m) { n['trueframeMotion'] = m; added++; }
       // REST has notes itself. This is for one that it leaves out.
       const note = notes.get(nid);
       if (note && !(n['annotations'] as unknown[] | undefined)?.length) { n['annotations'] = [{ label: note }]; added++; }
@@ -249,7 +249,7 @@ export class DesignSource {
   /** Only what the plugin sent. Used when there is no token, or on request. */
   async #openPlugin(fileKey: string, nodeId: string | null): Promise<Design> {
     const s = nodeId ? this.#snapshot(fileKey, null, nodeId) : null;
-    if (!s || !nodeId) throw new PixelForgeError('snapshot_missing', 'The PixelForge plugin has not sent this node', 'Select it in Figma and press Send in the plugin.');
+    if (!s || !nodeId) throw new TrueframeError('snapshot_missing', 'The Trueframe plugin has not sent this node', 'Select it in Figma and press Send in the plugin.');
     const id = `${fileKey}@plugin-${s.artifactId.slice(-12)}/${nodeId}`;
     return this.#load({
       id, fileKey, version: null, nodeId, depthLimit: null, conflicts: [],
@@ -267,7 +267,7 @@ export class DesignSource {
       const r = await this.#cached(`rest:${fileKey}@${version}/variables`, 'application/json', () => rest.getLocalVariables(fileKey));
       return { path: r.path, record: { source, status: 'ok', detail: 'local variables', retrievedAt: r.at, cached: r.cached } };
     } catch (e) {
-      if (!(e instanceof PixelForgeError)) throw e;
+      if (!(e instanceof TrueframeError)) throw e;
       const denied = e instanceof FigmaApiError && [401, 403, 404].includes(e.status);
       const detail = denied ? `Variables are not readable: they need an Enterprise plan and the file_variables:read scope (${e.message})` : e.message;
       const record: SourceRecord = { source, status: denied ? 'unavailable' : 'failed', detail, retrievedAt: new Date().toISOString(), cached: false };
@@ -278,8 +278,8 @@ export class DesignSource {
 
   async #openDesktop(fileKey: string, nodeId: string | null): Promise<Design> {
     const desktop = this.#desktop();
-    if (!desktop) throw new PixelForgeError('provider_missing', 'The Figma desktop provider is not configured');
-    if (!nodeId) throw new PixelForgeError('node_required', 'The desktop provider needs a link to a specific node');
+    if (!desktop) throw new TrueframeError('provider_missing', 'The Figma desktop provider is not configured');
+    if (!nodeId) throw new TrueframeError('node_required', 'The desktop provider needs a link to a specific node');
     const response = await desktop.getNodeResponse(nodeId);
     // Notes and animations come from the same app. Without them, the boxes are still of use.
     const [code, motion] = await Promise.all([desktop.getCode(nodeId).catch(() => ''), desktop.getMotion(nodeId).catch(() => null)]);
@@ -288,7 +288,7 @@ export class DesignSource {
     each(root, (n) => {
       const nid = String(n['id']);
       if (notes.has(nid)) n['annotations'] = [{ label: notes.get(nid) }];
-      if (moves.has(nid)) n['pixelforgeMotion'] = moves.get(nid);
+      if (moves.has(nid)) n['trueframeMotion'] = moves.get(nid);
     });
     const id = `${fileKey}@desktop-${createHash('sha256').update(JSON.stringify(response)).digest('hex').slice(0, 12)}/${nodeId}`;
     const path = this.#keep(`merged:${id}`, response);
@@ -321,7 +321,7 @@ export class DesignSource {
 
   get(designId: string): Design {
     const l = this.#loaded.get(designId);
-    if (!l) throw new PixelForgeError('design_not_loaded', `Design ${designId} is not loaded`, 'Open it first with its Figma URL.');
+    if (!l) throw new TrueframeError('design_not_loaded', `Design ${designId} is not loaded`, 'Open it first with its Figma URL.');
     return l.design;
   }
 
@@ -372,10 +372,10 @@ export class DesignSource {
     if (node.nodeType === 'CANVAS' || node.nodeType === 'DOCUMENT') {
       const frames = await this.frames(designId, nodeId);
       const names = frames.slice(0, 5).map((f) => `${f.name} (${f.id})`).join(', ');
-      throw new PixelForgeError('not_a_frame', `"${node.name}" is a whole ${node.nodeType === 'CANVAS' ? 'page' : 'file'}, not a frame`,
+      throw new TrueframeError('not_a_frame', `"${node.name}" is a whole ${node.nodeType === 'CANVAS' ? 'page' : 'file'}, not a frame`,
         frames.length ? `Choose a frame on it: ${names}${frames.length > 5 ? ` and ${frames.length - 5} more` : ''}.` : 'It holds no frames. Select a frame in Figma and use "Copy link to selection".');
     }
-    if (!node.geometry.absoluteBounds) throw new PixelForgeError('no_bounds', `"${node.name}" (${nodeId}) is ${node.effectiveVisible ? 'empty' : 'hidden'}, so Figma has no picture of it`, 'Choose the layer it is in.');
+    if (!node.geometry.absoluteBounds) throw new TrueframeError('no_bounds', `"${node.name}" (${nodeId}) is ${node.effectiveVisible ? 'empty' : 'hidden'}, so Figma has no picture of it`, 'Choose the layer it is in.');
     return node;
   }
 
@@ -401,20 +401,20 @@ export class DesignSource {
       const version = design.version ?? undefined;
       const load = async () => {
         const url = (await rest.renderImages(design.fileKey, { ids: [nodeId], scale: wanted, useAbsoluteBounds: !flat, ...(version ? { version } : {}) }))[nodeId];
-        if (!url) throw new PixelForgeError('figma_render_failed', `Figma could not render ${nodeId}`, 'The node may be hidden, empty or fully transparent.');
+        if (!url) throw new TrueframeError('figma_render_failed', `Figma could not render ${nodeId}`, 'The node may be hidden, empty or fully transparent.');
         return rest.download(url);
       };
       path = version ? (await this.#cached(`render:${design.fileKey}@${version}/${nodeId}?scale=${wanted}&bounds=${flat ? 'drawn' : 'absolute'}`, 'image/png', load)).path
         : this.#store.putBlob(await load(), 'image/png').path;
     } else if (provider === 'plugin') {
       const s = this.#snapshot(design.fileKey, null, nodeId);
-      if (!s?.renderArtifact) throw new PixelForgeError('snapshot_missing', 'The PixelForge plugin has not sent a picture of this node', 'Select it in Figma and press Send in the plugin.');
+      if (!s?.renderArtifact) throw new TrueframeError('snapshot_missing', 'The Trueframe plugin has not sent a picture of this node', 'Select it in Figma and press Send in the plugin.');
       source = 'plugin';
       path = this.#store.getArtifact(s.renderArtifact).path;
       warnings.push('Rendered by the plugin from the open file; its version is not verified.');
     } else {
       const desktop = this.#desktop();
-      if (!desktop) throw new PixelForgeError('provider_missing', 'The Figma desktop provider is not configured');
+      if (!desktop) throw new TrueframeError('provider_missing', 'The Figma desktop provider is not configured');
       source = desktop.source;
       const shot = await desktop.getScreenshot(nodeId);
       path = this.#store.putBlob(shot.data, shot.mime).path;
@@ -450,7 +450,7 @@ export class DesignSource {
     const missing = layers.filter((l) => !this.partFile(designId, l.id));
     if (missing.length) {
       const rest = this.#rest();
-      if (!rest || version === null) throw new PixelForgeError('pictures_missing', 'Playing a design needs a picture of each layer that changes, which only comes with a Figma token', 'Add a token in the settings, then open the design again.');
+      if (!rest || version === null) throw new TrueframeError('pictures_missing', 'Playing a design needs a picture of each layer that changes, which only comes with a Figma token', 'Add a token in the settings, then open the design again.');
       for (const drawn of [false, true]) {
         const ids = missing.filter((l) => l.drawn === drawn).map((l) => l.id);
         for (let i = 0; i < ids.length; i += PARTS_AT_ONCE) {

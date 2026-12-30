@@ -1,7 +1,7 @@
 //! The normalized design graph, schema version [`SCHEMA_VERSION`].
 //!
 //! Facts copied or computed from Figma data live in the typed sections. Anything
-//! PixelForge concluded by heuristic lives in [`Node::inferences`], and anything it
+//! Trueframe concluded by heuristic lives in [`Node::inferences`], and anything it
 //! could not determine is a [`Warning`]. The three are never mixed.
 
 use crate::raw::{Color, Vector, VariableMode};
@@ -41,7 +41,7 @@ pub struct Node {
     /// What the prototype does when this node is used.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub interactions: Vec<Interaction>,
-    /// Keyframes, as PixelForge normalized them. REST does not report these.
+    /// Keyframes, as Trueframe normalized them. REST does not report these.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<Value>,
     pub inferences: Vec<Inference>,
@@ -372,7 +372,7 @@ pub struct Action {
     /// Where an overlay sits, relative to what opened it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlay_offset: Option<Vector>,
-    /// The action as Figma sent it, when PixelForge only knows its name.
+    /// The action as Figma sent it, when Trueframe only knows its name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<Value>,
 }

@@ -1,19 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AgentWork, applyChanges, createPlan, describeRun, DevServers, findFormatter, format, isPhone, rollback, TELLS, Workflows, type WorkflowInput } from '@pixelforge/agent-workflows';
-import { Budget, suggestCorrections } from '@pixelforge/agent-runtime';
-import { BrowserRunner, type CaptureOptions } from '@pixelforge/browser-runner';
-import { describeInstance, expectedBehaviour, frameComponents, generate, kitScale, loadNodes } from '@pixelforge/code-generator';
-import { CoreClient, type GraphClient } from '@pixelforge/core-client';
-import { DesignSource, type Design, type ProviderName } from '@pixelforge/design-source';
-import { FigmaDesktopProvider } from '@pixelforge/figma-desktop';
-import { FigmaClient, FigmaLimiter, normalizeNodeId, parseFigmaUrl, PLAN_LIMITS, type FigmaUsage } from '@pixelforge/figma-rest';
-import { AnthropicProvider } from '@pixelforge/llm';
-import { asLinks, authorizeProject, figmaKey, findComponents, findTokens, inspectProject, matchComponent, ProjectFiles, readConventions } from '@pixelforge/project-analyzer';
-import { describeParts, PixelForgeError, type DesignNode, type Device } from '@pixelforge/shared-types';
-import { Store, type Artifact } from '@pixelforge/storage';
+import { AgentWork, applyChanges, createPlan, describeRun, DevServers, findFormatter, format, isPhone, rollback, TELLS, Workflows, type WorkflowInput } from '@trueframe/agent-workflows';
+import { Budget, suggestCorrections } from '@trueframe/agent-runtime';
+import { BrowserRunner, type CaptureOptions } from '@trueframe/browser-runner';
+import { describeInstance, expectedBehaviour, frameComponents, generate, kitScale, loadNodes } from '@trueframe/code-generator';
+import { CoreClient, type GraphClient } from '@trueframe/core-client';
+import { DesignSource, type Design, type ProviderName } from '@trueframe/design-source';
+import { FigmaDesktopProvider } from '@trueframe/figma-desktop';
+import { FigmaClient, FigmaLimiter, normalizeNodeId, parseFigmaUrl, PLAN_LIMITS, type FigmaUsage } from '@trueframe/figma-rest';
+import { AnthropicProvider } from '@trueframe/llm';
+import { asLinks, authorizeProject, figmaKey, findComponents, findTokens, inspectProject, matchComponent, ProjectFiles, readConventions } from '@trueframe/project-analyzer';
+import { describeParts, TrueframeError, type DesignNode, type Device } from '@trueframe/shared-types';
+import { Store, type Artifact } from '@trueframe/storage';
 import { Fixer } from './fixer.ts';
-import { IMAGE_RULES, VisualTester, type ArtifactIds, type FrameReport } from '@pixelforge/visual-testing';
+import { IMAGE_RULES, VisualTester, type ArtifactIds, type FrameReport } from '@trueframe/visual-testing';
 import { z } from 'zod';
 import type { Config, Permission } from './config.ts';
 import { featureTools } from './feature.ts';
@@ -27,9 +27,9 @@ const design = z.string().describe('Figma link, or a designId from an earlier re
 const nodeId = z.string().describe('Figma node ID, such as 12:34').optional();
 const offset = z.number().int().min(0).default(0);
 const limit = z.number().int().min(1).max(200).default(50);
-const provider = z.enum(['rest', 'desktop', 'plugin']).optional().describe('"desktop" uses the file open in the Figma app: no token needed, but only names and boxes are known. "plugin" uses what the PixelForge plugin last sent');
+const provider = z.enum(['rest', 'desktop', 'plugin']).optional().describe('"desktop" uses the file open in the Figma app: no token needed, but only names and boxes are known. "plugin" uses what the Trueframe plugin last sent');
 const sessionId = z.string().optional().describe('Session to record this under');
-const project = z.string().optional().describe('Absolute path of the frontend project. Default: the app PixelForge was started in');
+const project = z.string().optional().describe('Absolute path of the frontend project. Default: the app Trueframe was started in');
 const reportId = z.string().describe('reportId from visual_compare_frame');
 const page = {
   url: z.string().describe('Page to open; must be on this machine unless its host was allowed'),
@@ -72,10 +72,10 @@ export interface Platform {
 }
 
 const howToAllow = (config: Config, p: Permission) => (config.asks.some((a) => a.grant === `permission:${p}`)
-  ? `This project's files ask for it, but the user has not allowed it on this machine yet. They can in the dashboard: pixelforge dashboard`
-  : `The user can allow it in the dashboard's settings, or by adding "${p}" to PIXELFORGE_PERMISSIONS.`);
+  ? `This project's files ask for it, but the user has not allowed it on this machine yet. They can in the dashboard: trueframe dashboard`
+  : `The user can allow it in the dashboard's settings, or by adding "${p}" to TRUEFRAME_PERMISSIONS.`);
 
-/** Everything PixelForge can do, as tools. The MCP server, the dashboard and the CLI all use these. */
+/** Everything Trueframe can do, as tools. The MCP server, the dashboard and the CLI all use these. */
 export function createPlatform(config: Config): Platform {
   const core = new CoreClient();
   core.buildsDevice = () => config.settings.deviceParts === 'build';
@@ -121,7 +121,7 @@ export function createPlatform(config: Config): Platform {
     const a = store.addArtifact({ data: Buffer.from(text), mime: 'application/json', kind: 'large-result' });
     return reply({ tooLarge: true, characters: text.length, artifact: link(a), advice: 'Ask for a smaller part: use a nodeId further down, a lower limit or a filter.' }, extra);
   };
-  const link = (a: Artifact) => ({ id: a.id, uri: `pixelforge://artifact/${a.id}`, path: a.path, mime: a.mime });
+  const link = (a: Artifact) => ({ id: a.id, uri: `trueframe://artifact/${a.id}`, path: a.path, mime: a.mime });
   const linkOf = (id: string) => link(store.getArtifact(id));
   /** The pictures of a comparison, and how the two were before anything in them was covered. */
   const linksOf = ({ originals, ...ids }: ArtifactIds) => ({ artifacts: Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, linkOf(v)])), ...(originals ? { originals: { reference: linkOf(originals.reference), actual: linkOf(originals.actual) } } : {}) });
@@ -133,16 +133,16 @@ export function createPlatform(config: Config): Platform {
       running++;
       try {
         const parsed = schema.safeParse(raw ?? {});
-        if (!parsed.success) throw new PixelForgeError('invalid_arguments', z.prettifyError(parsed.error));
+        if (!parsed.success) throw new TrueframeError('invalid_arguments', z.prettifyError(parsed.error));
         const args = parsed.data;
         if (o.needs && !config.permissions.has(o.needs)) {
-          throw new PixelForgeError('permission_required', `${name} is switched off`, howToAllow(config, o.needs));
+          throw new TrueframeError('permission_required', `${name} is switched off`, howToAllow(config, o.needs));
         }
         const r = await run(args as z.infer<z.ZodObject<S>>);
         const full = typeof r === 'object' && r !== null && 'content' in r && Array.isArray(r.content) ? (r as ToolResult) : reply(r);
         return whole ? full : shorten(full, 'offset' in args ? Number(args['offset']) : 0);
       } catch (e) {
-        const known = e instanceof PixelForgeError;
+        const known = e instanceof TrueframeError;
         if (!known) console.error(e);
         const error = known ? { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) } : { code: 'internal', message: (e as Error).message };
         return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
@@ -165,8 +165,8 @@ export function createPlatform(config: Config): Platform {
     let d = await open(a.design, a.provider);
     const id = a.nodeId ? normalizeNodeId(a.nodeId) : d.nodeId ?? d.summary.roots[0]?.id;
     // A frame beside the one that the link leads to: in the same file, but not read yet.
-    if (a.nodeId && id && !(await designs.graph(d.id).then((g) => g.node(id)).then(() => true, (e: PixelForgeError) => { if (e.code === 'graph_error') return false; throw e; }))) d = await designs.openNode(d.fileKey, id, d.version ? { version: d.version } : {}).catch((e: PixelForgeError) => { throw e.code === 'graph_error' ? new PixelForgeError('node_not_found', `There is no node ${id} in this file`, 'Take a nodeId from an earlier result, or the link that Figma copies for a selection.') : e; });
-    if (!id) throw new PixelForgeError('node_required', 'This design has no root node; pass a nodeId');
+    if (a.nodeId && id && !(await designs.graph(d.id).then((g) => g.node(id)).then(() => true, (e: TrueframeError) => { if (e.code === 'graph_error') return false; throw e; }))) d = await designs.openNode(d.fileKey, id, d.version ? { version: d.version } : {}).catch((e: TrueframeError) => { throw e.code === 'graph_error' ? new TrueframeError('node_not_found', `There is no node ${id} in this file`, 'Take a nodeId from an earlier result, or the link that Figma copies for a selection.') : e; });
+    if (!id) throw new TrueframeError('node_required', 'This design has no root node; pass a nodeId');
     if (o.frame || o.screen) await designs.drawable(d.id, id);
     const s = o.screen ? await designs.screen(d.id, id) : null;
     return { d, g: await designs.graph(d.id), id: s?.id ?? id, instead: s?.mockup ? [`"${s.mockup.name}" shows a screen on a device, so this is about the screen "${s.name}" (${s.id}) only: ${s.mockup.why}. The setting deviceParts: "build" takes all of it.`] : [] };
@@ -189,10 +189,10 @@ export function createPlatform(config: Config): Platform {
   const deeper = (d: Design) => (d.depthLimit ? { partial: `Only the top ${d.depthLimit} levels were read. Open a link to a frame for its contents.` } : {});
 
   const projects = new Map<string, ProjectFiles>();
-  /** The project that is meant: the given one, or the one all of this runs in, set up for PixelForge or not. */
+  /** The project that is meant: the given one, or the one all of this runs in, set up for Trueframe or not. */
   function rootOf(path: string | undefined): string {
     const project = path ?? config.app;
-    if (project === null) throw new PixelForgeError('project_required', 'PixelForge was not started in an app', 'Pass its absolute path as project.');
+    if (project === null) throw new TrueframeError('project_required', 'Trueframe was not started in an app', 'Pass its absolute path as project.');
     return authorizeProject(project, config.projectRoots);
   }
   function inspect(path: string | undefined) {
@@ -318,7 +318,7 @@ export function createPlatform(config: Config): Platform {
     return { designId: d.id, sources: d.sources, completeness: d.summary.completeness, missingNodes: d.summary.missingNodes, conflicts: d.conflicts.slice(0, 50), conflictCount: d.conflicts.length, total: r.total, nextOffset: r.nextOffset,
       items: await Promise.all(r.items.map(async (x) => { const n = await g.node(x.id); return { id: x.id, name: x.name, confidence: n.confidence, warnings: n.warnings }; })) };
   });
-  tool('design_delete', 'Delete a design PixelForge has kept, and what it downloaded of it, when the user asks for it. Nothing changes in Figma.', { design, work: z.boolean().default(false).describe('Also delete the workflows and comparisons made from it') }, (a) => deleteDesign({ store, workflows, designs }, a.design, { work: a.work }), { writes: true, destroys: true, needs: 'delete' });
+  tool('design_delete', 'Delete a design Trueframe has kept, and what it downloaded of it, when the user asks for it. Nothing changes in Figma.', { design, work: z.boolean().default(false).describe('Also delete the workflows and comparisons made from it') }, (a) => deleteDesign({ store, workflows, designs }, a.design, { work: a.work }), { writes: true, destroys: true, needs: 'delete' });
   tool('design_analyze_frame', 'Start here: an overview of a frame, with its size, layout, sections, fonts, components and what is uncertain.', { design, nodeId, provider }, async (a) => {
     const { d, g, id } = await at(a);
     const [device, n, sections, instances, assets, repeated] = await Promise.all([g.device(id), g.node(id), g.tree(id, { depth: 1, limit: 60 }), g.query({ within: id, types: ['INSTANCE'] }, { limit: 200 }), g.assets(id), g.repeated(id)]);
@@ -416,7 +416,7 @@ export function createPlatform(config: Config): Platform {
     const { components } = findComponents(files);
     const all = frameComponents({ nodes, rootId: id, device: await g.device(id), fileKey: d.fileKey, components, links: asLinks(store.getMappings(root)), ...kit(profile, files) });
     const open = all.filter((c) => (a.figmaKey ? c.figmaKey === a.figmaKey : !c.instances.every((x) => x.covered) && (c.broken || (!c.link && c.instances.some((x) => !x.use || x.use.problem)))));
-    if (a.figmaKey && !open.length) throw new PixelForgeError('component_not_found', 'This frame does not use that component', 'project_match_components lists those it uses.');
+    if (a.figmaKey && !open.length) throw new TrueframeError('component_not_found', 'This frame does not use that component', 'project_match_components lists those it uses.');
     const width = Math.round(a.width ?? Math.max(360, nodes.get(id)!.geometry.absoluteBounds!.width));
     // The same instance many times teaches nothing new.
     const parts = open.map((c) => ({ key: c.figmaKey, nodeIds: [...new Map(c.instances.toReversed().map((x) => [JSON.stringify(x.figma), x.nodeId])).values()].reverse().slice(0, 8) }));
@@ -466,18 +466,18 @@ export function createPlatform(config: Config): Platform {
       return { saved: true };
     }
     const c = findComponents(files).components.find((x) => x.name === a.component && x.file === a.file);
-    if (!c) throw new PixelForgeError('component_not_found', a.file ? `${a.file} does not define ${a.component}` : `Say which file defines ${a.component}`, 'project_list_components has the names and files.');
+    if (!c) throw new TrueframeError('component_not_found', a.file ? `${a.file} does not define ${a.component}` : `Say which file defines ${a.component}`, 'project_list_components has the names and files.');
     const known = (name: string) => {
       const prop = c.props.find((p) => p.name === name);
-      if (!prop && !(c.openProps && /^[A-Za-z_][\w-]*$/.test(name))) throw new PixelForgeError('prop_not_found', `${c.name} has no prop called ${name}`, `It has ${c.props.map((p) => p.name).join(', ') || 'none'}.`);
-      return (v: string) => { if (prop?.values.length && !prop.values.includes(v)) throw new PixelForgeError('value_not_allowed', `${name} of ${c.name} cannot be ${JSON.stringify(v)}`, `It can be ${prop.values.join(', ')}.`); };
+      if (!prop && !(c.openProps && /^[A-Za-z_][\w-]*$/.test(name))) throw new TrueframeError('prop_not_found', `${c.name} has no prop called ${name}`, `It has ${c.props.map((p) => p.name).join(', ') || 'none'}.`);
+      return (v: string) => { if (prop?.values.length && !prop.values.includes(v)) throw new TrueframeError('value_not_allowed', `${name} of ${c.name} cannot be ${JSON.stringify(v)}`, `It can be ${prop.values.join(', ')}.`); };
     };
     for (const names of [a.props.map((p) => p.figma), a.props.flatMap((p) => p.prop ?? [])]) {
       const twice = names.find((x, i) => names.indexOf(x) !== i);
-      if (twice) throw new PixelForgeError('linked_twice', `${twice} is linked twice`, 'A prop can take one Figma property, and a Figma property can go to one prop.');
+      if (twice) throw new TrueframeError('linked_twice', `${twice} is linked twice`, 'A prop can take one Figma property, and a Figma property can go to one prop.');
     }
     for (const p of a.props) {
-      if (p.prop === 'children' && c.acceptsChildren === false) throw new PixelForgeError('prop_not_found', `${c.name} takes no children`);
+      if (p.prop === 'children' && c.acceptsChildren === false) throw new TrueframeError('prop_not_found', `${c.name} takes no children`);
       if (p.prop !== null && p.prop !== 'children') Object.values(p.values).forEach(known(p.prop));
     }
     for (const [name, v] of Object.entries(a.defaults)) known(name)(v);
@@ -494,7 +494,7 @@ export function createPlatform(config: Config): Platform {
     if (a.sessionId) store.addArtifact({ data: Buffer.from(JSON.stringify(plan)), mime: 'application/json', kind: 'plan', sessionId: a.sessionId });
     return plan;
   });
-  const need = (p: Permission, why: string) => { if (!config.permissions.has(p)) throw new PixelForgeError('permission_required', why, howToAllow(config, p)); };
+  const need = (p: Permission, why: string) => { if (!config.permissions.has(p)) throw new TrueframeError('permission_required', why, howToAllow(config, p)); };
   const styling = z.enum(['css-modules', 'css', 'tailwind']).optional().describe('Only to override what the project already uses');
   tool('implementation_generate_code', "Generate the component for a frame in the project's own framework and styling, reusing its components and tokens. Computed from the design, not written by a model. Returns the code; set write to also save it and its assets.", {
     project, design, nodeId, name: z.string().max(80).optional(), directory: z.string().optional().describe('Folder inside the project'), styling, write: z.boolean().default(false), sessionId,
@@ -523,7 +523,7 @@ export function createPlatform(config: Config): Platform {
     about: z.string().trim().max(500).optional().describe('With "existing", in the words of the user: what of the design is to be compared, where the link shows more than that'), name: z.string().max(80).optional(), directory: z.string().optional(), styling,
     url: page.url.optional(), rootSelector: page.rootSelector.describe('The element to compare, where the page is not compared as a whole. Needed only if the wrong one was found'), browser: page.browser, colorScheme: page.colorScheme, device: page.device, script: z.string().optional().describe('package.json script that starts the project; found by itself if omitted'),
     scale: z.number().min(0.5).max(4).default(1), maxIterations: z.number().int().min(0).max(50).optional(), criteria, images, keepPreview: z.boolean().default(false).describe('Keep the temporary page that shows only the component'),
-    keepMarkers: z.boolean().default(false).describe('Keep the data-pixelforge-node attributes in the finished code. Set it if you will go on correcting by hand: comparisons then name the exact element. Remove them at the end.'),
+    keepMarkers: z.boolean().default(false).describe('Keep the data-trueframe-node attributes in the finished code. Set it if you will go on correcting by hand: comparisons then name the exact element. Remove them at the end.'),
     useModel: z.boolean().default(false).describe('Let the configured model propose edits for what cannot be corrected by rule. Off unless the user enabled a model and sharing.'), waitSeconds: z.number().min(0).max(300).default(40),
   }, async ({ waitSeconds, ...a }) => {
     // A page that exists is compared without writing. Corrections are left out then.
@@ -538,7 +538,7 @@ export function createPlatform(config: Config): Platform {
     await workflows.wait(a.runId, a.waitSeconds * 1000);
     return { ...describeRun(store, a.runId), ...(a.events ? { events: store.listEvents({ runId: a.runId, after: a.after, limit: 100 }) } : {}) };
   });
-  tool('implementation_list_workflows', 'Recent workflows, newest first.', { limit }, (a) => store.listRuns(a.limit).map((r) => ({ runId: r.id, sessionId: r.sessionId, status: r.status, stage: r.stage, by: r.input['mode'] === 'agent' ? 'agent' : 'pixelforge', design: r.input['design'], project: r.input['project'], error: r.error, createdAt: r.createdAt })));
+  tool('implementation_list_workflows', 'Recent workflows, newest first.', { limit }, (a) => store.listRuns(a.limit).map((r) => ({ runId: r.id, sessionId: r.sessionId, status: r.status, stage: r.stage, by: r.input['mode'] === 'agent' ? 'agent' : 'trueframe', design: r.input['design'], project: r.input['project'], error: r.error, createdAt: r.createdAt })));
   tool('implementation_resume_workflow', 'Continue a workflow that was interrupted, failed, was cancelled, or has had its approval requests answered.', { runId, waitSeconds: z.number().min(0).max(300).default(40) }, async (a) => {
     workflows.resume(a.runId);
     await workflows.wait(a.runId, a.waitSeconds * 1000);
@@ -547,7 +547,7 @@ export function createPlatform(config: Config): Platform {
   tool('implementation_cancel_workflow', 'Stop a workflow at its next safe point. Written files stay; their checkpoint is in the result.', { runId }, (a) => { workflows.cancel(a.runId); return describeRun(store, a.runId); }, { writes: true });
   tool('implementation_delete_workflow', 'Delete a workflow with its log, pictures and comparisons, when the user asks for it. One that is running is stopped first. The code it wrote stays, and can no longer be undone.', { runId }, async (a) => ({ deleted: a.runId, ...(await workflows.remove(a.runId)) }), { writes: true, destroys: true, needs: 'delete' });
   tool('implementation_decide_approval', "Record the user's own answer to an approval request. Never decide for them.", { approvalId: z.string(), decision: z.enum(['approved', 'rejected']) }, (a) => store.decideApproval(a.approvalId, a.decision, 'agent, on behalf of the user'), { writes: true, needs: 'approve-changes' });
-  tool('implementation_fix_visual_differences', 'Correct the page of an earlier comparison: edits only the rules behind each finding, measures again, and undoes what did not help. Its elements must carry data-pixelforge-node.', {
+  tool('implementation_fix_visual_differences', 'Correct the page of an earlier comparison: edits only the rules behind each finding, measures again, and undoes what did not help. Its elements must carry data-trueframe-node.', {
     project, reportId, maxIterations: z.number().int().min(1).max(50).optional(), useModel: z.boolean().default(false), waitSeconds: z.number().min(0).max(300).default(40),
   }, async (a) => {
     const r = loadReport(a.reportId);
@@ -582,7 +582,7 @@ export function createPlatform(config: Config): Platform {
 
   const loadReport = (id: string): FrameReport => {
     const a = store.getArtifact(id);
-    if (a.kind !== 'report') throw new PixelForgeError('not_a_report', `${id} is a ${a.kind}, not a report`);
+    if (a.kind !== 'report') throw new TrueframeError('not_a_report', `${id} is a ${a.kind}, not a report`);
     return JSON.parse(readFileSync(a.path, 'utf8')) as FrameReport;
   };
   tool('implementation_get_corrections', 'The next things to fix from a comparison, most important first. Fix these, then compare again in the same session.', { reportId, limit: z.number().int().min(1).max(30).default(8) }, (a) => {

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { ProjectFiles } from '@pixelforge/project-analyzer';
+import { ProjectFiles } from '@trueframe/project-analyzer';
 import { lastWords, projectEnv } from './dev-server.ts';
 
 export interface Formatter { name: string; bin: string; /** Where its settings are. */ cwd: string; args: (file: string) => string[] }

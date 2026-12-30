@@ -55,7 +55,7 @@ test('one board of a sheet still shows states, and without a picture what is wri
 });
 
 test('the code a design belongs to comes first, each file with its evidence', async () => {
-  // The app is the one that PixelForge runs in, so nobody has to name it.
+  // The app is the one that Trueframe runs in, so nobody has to name it.
   const r = await ok('project_locate_design', { design: LINK });
   const [first, ...rest] = r.places;
   expect(first).toMatchObject({ file: 'src/features/search/tile/ListingTile.tsx', components: [{ name: 'ListingTile', line: 1, exported: true }], score: 1, usedBy: ['src/features/search/SearchResults.tsx'], pages: ['/search'], pageCount: 1 });

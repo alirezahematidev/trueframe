@@ -5,7 +5,7 @@ import type {
   BehaviourNode,
   Interaction,
   Motion,
-} from '@pixelforge/shared-types';
+} from '@trueframe/shared-types';
 import type { ReactNode } from 'react';
 
 import { all, useLoad } from './api.ts';
@@ -25,7 +25,7 @@ export interface FrameBehaviour {
   notes: Noted[];
   acting: Acting[];
   destinations: Record<string, { name: string } | undefined>;
-  /** What PixelForge knows of animations and variable names, and from where. */
+  /** What Trueframe knows of animations and variable names, and from where. */
   motion: Source | null;
 }
 /** Notes, prototype and animations of everything in a frame. */
@@ -48,7 +48,7 @@ export const useBehaviour = (designId: string | null, frameId: string | null) =>
 export const HowToRead = ({ what }: { what: string }) => (
   <>
     Figma’s web API does not tell {what}. Open this file in the Figma desktop app with its MCP server on and load this
-    page again, or send the frame with the <a href="#/settings/figma">PixelForge plugin</a>.
+    page again, or send the frame with the <a href="#/settings/figma">Trueframe plugin</a>.
   </>
 );
 export const unread = (b: FrameBehaviour | undefined): string | null =>

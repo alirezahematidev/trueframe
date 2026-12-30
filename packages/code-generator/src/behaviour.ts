@@ -1,5 +1,5 @@
-import type { GraphClient } from '@pixelforge/core-client';
-import type { Behaviour, DesignNode, Device, Interaction, Motion, PrototypeAction, Transition } from '@pixelforge/shared-types';
+import type { GraphClient } from '@trueframe/core-client';
+import type { Behaviour, DesignNode, Device, Interaction, Motion, PrototypeAction, Transition } from '@trueframe/shared-types';
 import { elementsIn } from './natural.ts';
 import { camel, kebab, nameWords } from './names.ts';
 import { assetsNeeded, buildTree, find, loadNodes, splitLayers, type Act, type AssetFile, type AssetNeed, type Css, type ElementNode, type Reuse, type State, type TreeInput } from './tree.ts';
@@ -90,7 +90,7 @@ export async function planBehaviour(o: { nodes: Map<string, DesignNode>; device:
       case 'close': return act({ kind: 'call', event: 'close', value: null });
       case 'back': return act({ kind: 'back' });
       case 'scroll_to': return a.destinationId && nodes.get(a.destinationId)?.effectiveVisible ? act({ kind: 'scroll', nodeId: a.destinationId }) : left('it scrolls to a layer that is not in this frame');
-      default: return left({ set_variable: 'it sets a Figma variable, which the page does not have', set_variable_mode: 'it switches the mode of Figma variables, which is up to the theme of the project', conditional: 'it depends on a condition on Figma variables', media: 'it controls a video or sound' }[a.kind as string] ?? 'PixelForge does not know this action');
+      default: return left({ set_variable: 'it sets a Figma variable, which the page does not have', set_variable_mode: 'it switches the mode of Figma variables, which is up to the theme of the project', conditional: 'it depends on a condition on Figma variables', media: 'it controls a video or sound' }[a.kind as string] ?? 'Trueframe does not know this action');
     }
   };
   for (const n of busy) for (const i of n.interactions!) for (const a of i.actions) one(n, i, a);

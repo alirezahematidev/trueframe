@@ -1,8 +1,8 @@
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 import { z } from 'zod';
 import { FigmaLimiter, type Tier } from './limiter.ts';
 
-export class FigmaApiError extends PixelForgeError {
+export class FigmaApiError extends TrueframeError {
   readonly status: number;
   constructor(status: number, code: string, message: string, hint?: string) {
     super(code, message, hint);
@@ -102,9 +102,9 @@ export class FigmaClient {
   #limited(byFigma: boolean, until: number, limit?: number): FigmaApiError {
     const low = this.usage().seat === 'low';
     return byFigma
-      ? new FigmaApiError(429, 'figma_rate_limited', `Figma's rate limit was reached. It asked not to be called before ${clock(until)}, so PixelForge does not.`,
+      ? new FigmaApiError(429, 'figma_rate_limited', `Figma's rate limit was reached. It asked not to be called before ${clock(until)}, so Trueframe does not.`,
         low ? 'This token belongs to a View or Collab seat, whose limits are very low. A Dev or Full seat raises them. Designs that were read before can still be used.' : 'Designs that were read before can still be used.')
-      : new FigmaApiError(429, 'figma_rate_limited', `PixelForge sends Figma at most ${limit} such requests a minute, and too many are waiting already. There is room again at ${clock(until)}.`,
+      : new FigmaApiError(429, 'figma_rate_limited', `Trueframe sends Figma at most ${limit} such requests a minute, and too many are waiting already. There is room again at ${clock(until)}.`,
         'Ask for less at once: one frame instead of many, and the designId of a design that was read already.');
   }
 
@@ -239,7 +239,7 @@ export class FigmaClient {
     const u = new URL(url);
     const own = u.protocol === 'https:' && (u.hostname.endsWith('.figma.com') || u.hostname.endsWith('.amazonaws.com'));
     if (!own && !this.#assetHosts.includes(u.host)) {
-      throw new PixelForgeError('blocked_host', `Refusing to download an asset from ${u.host}`);
+      throw new TrueframeError('blocked_host', `Refusing to download an asset from ${u.host}`);
     }
     return this.#lanes[0].run(() => this.#fetchWithRetry(url, {}));
   }

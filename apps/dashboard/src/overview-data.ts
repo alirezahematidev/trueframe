@@ -1,5 +1,5 @@
-import type { AgentView } from '@pixelforge/agent-workflows';
-import type { OpenProject } from '@pixelforge/api';
+import type { AgentView } from '@trueframe/agent-workflows';
+import type { OpenProject } from '@trueframe/api';
 import { createContext, use } from 'react';
 
 import type { Loaded } from './api.ts';
@@ -7,7 +7,7 @@ import { useNow, type Pictures } from './ui.tsx';
 
 export interface RunRow {
   runId: string;
-  /** What an agent does over MCP. `null` for a workflow that PixelForge runs itself. */
+  /** What an agent does over MCP. `null` for a workflow that Trueframe runs itself. */
   agent: (Pick<AgentView, 'title' | 'client' | 'done' | 'connected' | 'states'> & { now: string | null }) | null;
   status: string;
   stage: string;
@@ -41,7 +41,7 @@ export interface Overview {
     verdict: string;
     pictures: Pictures | null;
   }[];
-  /** Those that have PixelForge open in this project. */
+  /** Those that have Trueframe open in this project. */
   agents: { id: string; client: string | null }[];
   sessions: { id: string; status: string; meta: { goal?: string }; createdAt: string; updatedAt: string }[];
 }

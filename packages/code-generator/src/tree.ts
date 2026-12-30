@@ -1,6 +1,6 @@
-import type { GraphClient } from '@pixelforge/core-client';
-import { DEVICE_PARTS, type DesignNode, type Device, type Paint, type Rect, type TextStyle } from '@pixelforge/shared-types';
-import { type Prop } from '@pixelforge/project-analyzer';
+import type { GraphClient } from '@trueframe/core-client';
+import { DEVICE_PARTS, type DesignNode, type Device, type Paint, type Rect, type TextStyle } from '@trueframe/shared-types';
+import { type Prop } from '@trueframe/project-analyzer';
 import type { Content, Fill } from './fill.ts';
 import { textStyleValue } from './fill.ts';
 import { cutsOff, dropIdle, elementsIn, fillParents, keepToTheBars, overlaps, paintsNothing, readFromRight, roomFor, sameFont, takesNoRoom, withoutPaint, type SafeArea } from './natural.ts';

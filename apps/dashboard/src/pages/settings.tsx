@@ -1,4 +1,4 @@
-import type { Agent, Ask, Connection, FigmaUsage, Settings } from '@pixelforge/platform';
+import type { Agent, Ask, Connection, FigmaUsage, Settings } from '@trueframe/platform';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { get, go, href, post, put, useAction, useGuard, useLive, useLoad, type Route } from '../api.ts';
@@ -232,7 +232,7 @@ function Editor({ s, reload, part }: { s: State; reload: () => void; part: strin
           {part === 'permissions' && (
             <>
               <Asks s={s} reload={reload} />
-              <Card title="What PixelForge may do">
+              <Card title="What Trueframe may do">
                 {lock('permissions') && <Fixed by={lock('permissions')} />}
                 {PERMISSIONS.map(([p, label, what]) => (
                   <Switch
@@ -288,7 +288,7 @@ function Editor({ s, reload, part }: { s: State; reload: () => void; part: strin
                 <div className="stack">
                   <Select
                     label="Your Figma plan"
-                    hint="Figma counts requests per person and refuses more than the plan allows. PixelForge stays below that, for all your apps and agents together."
+                    hint="Figma counts requests per person and refuses more than the plan allows. Trueframe stays below that, for all your apps and agents together."
                     locked={lock('figmaPlan')}
                     options={PLANS}
                     value={v.figmaPlan}
@@ -417,7 +417,7 @@ function Editor({ s, reload, part }: { s: State; reload: () => void; part: strin
             <>
               <Card title="Language model">
                 <p className="lead">
-                  Optional. PixelForge works without one. It is only asked for corrections that no rule can make, and
+                  Optional. Trueframe works without one. It is only asked for corrections that no rule can make, and
                   only gets what you share here.
                 </p>
                 <Switch
@@ -551,7 +551,7 @@ export function Asks({ s, reload }: { s: State; reload: () => void }) {
         </Button>
       }
     >
-      <strong>{files} asks for more than PixelForge may do</strong>
+      <strong>{files} asks for more than Trueframe may do</strong>
       <span>That file can come from anyone who works on this app, so nothing of this holds until you allow it.</span>
       <ul className="asks">
         {s.asks.map((a) => (
@@ -621,12 +621,12 @@ const CLAUDE: Record<Connection['state'], [string, string, string]> = {
   available: [
     '',
     'not set up',
-    'Adds PixelForge to the .mcp.json of this app. Claude Code asks you once whether to use it.',
+    'Adds Trueframe to the .mcp.json of this app. Claude Code asks you once whether to use it.',
   ],
   'not-installed': [
     '',
     'not set up',
-    'PixelForge is not installed in this app. Run npm install -D pixelforge in it, then come back.',
+    'Trueframe is not installed in this app. Run npm install -D trueframe in it, then come back.',
   ],
   unreadable: ['fail', 'needs correcting', 'The .mcp.json of this app is not valid, so it was left as it is.'],
 };
@@ -646,7 +646,7 @@ function Agents() {
       toast(asked === 1 ? 'The agent reconnects' : `${asked} agents reconnect`);
     });
   const [state, label, what] = CLAUDE[data?.claude?.state ?? 'present'];
-  const entry = JSON.stringify({ mcpServers: { pixelforge: data?.entry } }, null, 2).replace(/\[[^\]]*\]/g, (x) =>
+  const entry = JSON.stringify({ mcpServers: { trueframe: data?.entry } }, null, 2).replace(/\[[^\]]*\]/g, (x) =>
     x.replace(/\s+/g, ' ').replace('[ ', '[').replace(' ]', ']'),
   );
   return (
@@ -730,8 +730,8 @@ function Agents() {
           </p>
           <p className="field-hint">
             {data.autoConnect
-              ? 'Opening a project here adds PixelForge to Claude Code where it is missing, and reconnects agents that are running.'
-              : 'pixelforge.config.json says that opening the project changes nothing here.'}
+              ? 'Opening a project here adds Trueframe to Claude Code where it is missing, and reconnects agents that are running.'
+              : 'trueframe.config.json says that opening the project changes nothing here.'}
           </p>
         </Card>
       )}
@@ -787,7 +787,7 @@ function Secret({
         body: (
           <p>
             {name === 'figmaToken'
-              ? 'PixelForge can then no longer read designs through the Figma API.'
+              ? 'Trueframe can then no longer read designs through the Figma API.'
               : 'Workflows can then no longer use the language model.'}{' '}
             You can add it again at any time.
             {from === 'person' && s.root && ' It is saved for all your apps, so they lose it too.'}

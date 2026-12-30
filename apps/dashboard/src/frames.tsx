@@ -1,4 +1,4 @@
-import type { Page as Paged, Row } from '@pixelforge/shared-types';
+import type { Page as Paged, Row } from '@trueframe/shared-types';
 import { useState } from 'react';
 
 import { tool } from './api.ts';

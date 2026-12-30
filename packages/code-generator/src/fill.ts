@@ -1,5 +1,5 @@
-import { fitValue, placeAttributes, words, type ComponentInfo, type Prop } from '@pixelforge/project-analyzer';
-import type { DesignNode } from '@pixelforge/shared-types';
+import { fitValue, placeAttributes, words, type ComponentInfo, type Prop } from '@trueframe/project-analyzer';
+import type { DesignNode } from '@trueframe/shared-types';
 
 /** One thing that goes inside a custom element. */
 export interface Content {

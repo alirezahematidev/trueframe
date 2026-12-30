@@ -67,7 +67,7 @@ createRoot(document.getElementById('root')).render(<main style={{ display: 'grid
   const shoot = async (scale: number) => Buffer.from((await browser.capture({ url: `${truth.url}/truth`, width: 360, height: 352, deviceScaleFactor: scale })).png);
   [figma.state.render, figma.state.render2] = [await shoot(1), await shoot(2)];
   await Promise.all([browser.close(), truth.close()]);
-  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PROJECT_ROOTS: dir.path }, dir.path));
+  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_PROJECT_ROOTS: dir.path }, dir.path));
 }, 60_000);
 afterAll(async () => { await p?.close(); await app?.close(); await figma?.close(); dir?.remove(); });
 

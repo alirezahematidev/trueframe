@@ -9,12 +9,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { build } from 'vite';
 import { corePackage } from '../packages/core-client/src/index.ts';
 
-// Two npm packages in dist/: `pixelforge`, the same everywhere, and the Rust core for one kind of machine, which npm
+// Two npm packages in dist/: `trueframe`, the same everywhere, and the Rust core for one kind of machine, which npm
 // adds by itself. Nothing is published here; .github/workflows/release.yml does that, when you push a tag.
 //   --portable     compile the core so that it runs on any machine of its kind (needs that Rust target)
 //   --cores <dir>  take the cores of all machines from there, instead of compiling one
+//   --vscode       make the extension for editors too, for this kind of machine, out of both packages
 //   --check        install both in an empty app and use them from there
-const { values: args } = parseArgs({ options: { portable: { type: 'boolean' }, cores: { type: 'string' }, check: { type: 'boolean' } } });
+const { values: args } = parseArgs({ options: { portable: { type: 'boolean' }, cores: { type: 'string' }, vscode: { type: 'boolean' }, check: { type: 'boolean' } } });
 /** Machines a release is made for. On Linux without the C library of one distribution, so that it runs on all. */
 const TARGETS: Record<string, string> = {
   'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'linux-arm64': 'aarch64-unknown-linux-musl', 'linux-x64': 'x86_64-unknown-linux-musl',
@@ -51,43 +52,64 @@ function rustLicences(target: string): string {
     const text = files.map((f) => readFileSync(join(dir, f), 'utf8').trim()).join('\n\n') || 'The package comes without a text of its licence.';
     texts.set(text, [...(texts.get(text) ?? []), `${p.name} ${p.version} (${p.license ?? 'no licence given'})`]);
   }
-  return `# Compiled into pixelforge-core\n\n${[...texts].map(([text, names]) => `## ${names.join(', ')}\n\n${text}\n`).join('\n')}`;
+  return `# Compiled into trueframe-core\n\n${[...texts].map(([text, names]) => `## ${names.join(', ')}\n\n${text}\n`).join('\n')}`;
 }
 function packCore(): string {
   const [here, name] = [`${process.platform}-${process.arch}`, corePackage(process.platform, process.arch)];
   const target = TARGETS[here];
   if (args.portable && !target) throw new Error(`There is no release for ${here}`);
   run('cargo', ['build', '--release', '--locked', '-p', 'core-service', ...(args.portable ? ['--target', target!] : [])]);
-  const exe = `pixelforge-core${process.platform === 'win32' ? '.exe' : ''}`;
+  const exe = `trueframe-core${process.platform === 'win32' ? '.exe' : ''}`;
   const dir = empty(name);
   cpSync(join(root, 'target', ...(args.portable ? [target!] : []), 'release', exe), join(dir, exe));
   chmodSync(join(dir, exe), 0o755);
   writeFileSync(join(dir, 'THIRD-PARTY.md'), rustLicences(target ?? /host: (\S+)/.exec(run('rustc', ['-vV']))![1]!));
-  writeFileSync(join(dir, 'README.md'), `# ${name}\n\nThe compiled part of [pixelforge](https://www.npmjs.com/package/pixelforge) for ${here}. It is installed with it; there is no reason to add it yourself.\n`);
-  return pack(dir, { name, version, description: `The compiled part of pixelforge for ${here}`, ...about, os: [process.platform], cpu: [process.arch] });
+  writeFileSync(join(dir, 'README.md'), `# ${name}\n\nThe compiled part of [trueframe](https://www.npmjs.com/package/trueframe) for ${here}. It is installed with it; there is no reason to add it yourself.\n`);
+  return pack(dir, { name, version, description: `The compiled part of trueframe for ${here}`, ...about, os: [process.platform], cpu: [process.arch] });
 }
 
 /** Used as published, so that they can be updated and keep their licences. Each version is the one tested here. */
 const EXTERNAL = { '@anthropic-ai/sdk': 'integrations/llm', '@modelcontextprotocol/sdk': 'apps/mcp-server', 'oxc-parser': 'packages/project-analyzer', playwright: 'packages/browser-runner', zod: 'packages/platform' };
 async function packMain(cores: string[]): Promise<string> {
   await Promise.all(['build:dashboard', 'build:plugin'].map((script) => promisify(execFile)('pnpm', [script], { cwd: root })));
-  const out = empty('pixelforge');
+  const out = empty('trueframe');
   await build({
     root, configFile: false, logLevel: 'warn', publicDir: false,
     ssr: { noExternal: true, external: Object.keys(EXTERNAL) },
-    build: { ssr: join(root, 'apps/cli/src/main.ts'), outDir: out, emptyOutDir: false, target: 'node24', minify: false, license: { fileName: 'THIRD-PARTY.md' }, rolldownOptions: { output: { entryFileNames: 'pixelforge.js', chunkFileNames: '[name]-[hash].js' } } },
+    build: { ssr: join(root, 'apps/cli/src/main.ts'), outDir: out, emptyOutDir: false, target: 'node24', minify: false, license: { fileName: 'THIRD-PARTY.md' }, rolldownOptions: { output: { entryFileNames: 'trueframe.js', chunkFileNames: '[name]-[hash].js' } } },
   });
-  chmodSync(join(out, 'pixelforge.js'), 0o755);
+  chmodSync(join(out, 'trueframe.js'), 0o755);
   cpSync(join(root, 'apps/dashboard/dist'), join(out, 'dashboard'), { recursive: true });
   for (const f of ['manifest.json', 'ui.html', 'dist/code.js']) cpSync(join(root, 'apps/figma-plugin', f), join(out, 'figma-plugin', f));
   for (const f of ['README.md', 'docs', 'schemas']) cpSync(join(root, f), join(out, f), { recursive: true });
   return pack(out, {
-    name: 'pixelforge', version, type: 'module', description: 'Figma designs as facts, as code, and as a measured comparison with the running page',
+    name: 'trueframe', version, type: 'module', description: 'Figma designs as facts, as code, and as a measured comparison with the running page',
     keywords: ['figma', 'design-to-code', 'visual-regression', 'visual-testing', 'screenshot', 'mcp', 'mcp-server', 'design-tokens', 'playwright'], ...about,
-    bin: { pixelforge: 'pixelforge.js' }, engines: { node: '>=24' }, os: [...new Set([...Object.keys(TARGETS), ...cores].map((c) => c.split('-')[0]!))],
+    bin: { trueframe: 'trueframe.js' }, engines: { node: '>=24' }, os: [...new Set([...Object.keys(TARGETS), ...cores].map((c) => c.split('-')[0]!))],
     dependencies: Object.fromEntries(Object.entries(EXTERNAL).map(([name, from]) => [name, manifest(`${from}/node_modules/${name}/package.json`).version])),
-    optionalDependencies: Object.fromEntries(cores.map((c) => [`pixelforge-core-${c}`, version])),
+    optionalDependencies: Object.fromEntries(cores.map((c) => [`trueframe-core-${c}`, version])),
   });
+}
+
+/** The extension brings the packages along as they are published, so an editor runs what everyone else does. */
+async function packExtension(core: string, main: string): Promise<void> {
+  const [from, here] = [join(root, 'apps/vscode'), `${process.platform}-${process.arch}`];
+  if (!TARGETS[here]) throw new Error(`There is no extension for ${here}`);
+  await promisify(execFile)('pnpm', ['--filter', './apps/vscode', 'build'], { cwd: root });
+  const out = empty('vscode');
+  for (const f of ['dist', 'media/icon.png', 'media/icon.svg', 'README.md', 'CHANGELOG.md']) cpSync(join(from, f), join(out, f), { recursive: true });
+  for (const f of licence) cpSync(join(root, f), join(out, f));
+  const { dependencies: _, devDependencies: __, private: ___, ...info } = manifest('apps/vscode/package.json');
+  writeFileSync(join(out, 'package.json'), `${JSON.stringify({ ...info, version, scripts: { 'vscode:uninstall': 'node ./dist/uninstall.cjs' } }, null, 2)}\n`);
+  const server = join(out, 'server');
+  mkdirSync(server);
+  writeFileSync(join(server, 'package.json'), '{"name":"trueframe-server","private":true}');
+  run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', '--install-links', '--loglevel=error', core, main], server);
+  // What only helps to write code against these packages. Thousands of files less to unpack.
+  writeFileSync(join(out, '.vscodeignore'), `${['.vscodeignore', '**/*.map', '**/*.d.ts', '**/*.d.mts', '**/*.d.cts', 'server/node_modules/.bin/**', 'server/node_modules/@anthropic-ai/sdk/src/**', 'server/node_modules/zod/src/**'].join('\n')}\n`);
+  const file = join(dist, `trueframe-vscode-${here}-${version}.vsix`);
+  run(join(root, 'node_modules/.bin/vsce'), ['package', '--target', here, '--no-dependencies', '--out', file], out);
+  console.log(`${file} (${(statSync(file).size / 1e6).toFixed(1)} MB)`);
 }
 
 mkdirSync(dist, { recursive: true });
@@ -95,36 +117,37 @@ let core: string | undefined;
 let cores = [`${process.platform}-${process.arch}`];
 if (args.cores) {
   const dir = resolve(args.cores);
-  const missing = Object.keys(TARGETS).filter((t) => !existsSync(join(dir, `pixelforge-core-${t}-${version}.tgz`)));
+  const missing = Object.keys(TARGETS).filter((t) => !existsSync(join(dir, `trueframe-core-${t}-${version}.tgz`)));
   if (missing.length) throw new Error(`${dir} has no core of version ${version} for ${missing.join(', ')}`);
   cores = Object.keys(TARGETS);
   core = join(dir, `${corePackage(process.platform, process.arch)}-${version}.tgz`);
 } else core = packCore();
 const main = await packMain(cores);
+if (args.vscode) await packExtension(core, main);
 if (!licence.length || !own.license) console.warn('There is no licence: add a LICENSE file and "license" to package.json before publishing. Without one, nobody may use it.');
 
 if (args.check) {
   // Vite's build sets it to "production", and npm leaves development dependencies out then.
   delete process.env['NODE_ENV'];
-  const dir = mkdtempSync(join(tmpdir(), 'pixelforge-install-'));
+  const dir = mkdtempSync(join(tmpdir(), 'trueframe-install-'));
   try {
     writeFileSync(join(dir, 'package.json'), '{"name":"app","private":true}');
     run('npm', ['install', '-D', '--no-audit', '--no-fund', '--loglevel=error', core, main], dir);
-    const env = { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', PIXELFORGE_HOME: join(dir, 'home'), CLAUDE_CONFIG_DIR: join(dir, 'claude'), PIXELFORGE_FIGMA_DESKTOP: 'off', npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
+    const env = { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', TRUEFRAME_HOME: join(dir, 'home'), CLAUDE_CONFIG_DIR: join(dir, 'claude'), TRUEFRAME_FIGMA_DESKTOP: 'off', npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
     // As its users do it. What is not installed must not be looked for elsewhere: npx asks the registry even with `--no`.
-    const use = (...a: string[]) => { const r = spawnSync('npx', ['--no', '--', 'pixelforge', ...a], { cwd: dir, env, encoding: 'utf8' }); if (r.status) throw new Error(`pixelforge ${a.join(' ')} failed: ${r.stdout}${r.stderr}`); return r.stdout; };
+    const use = (...a: string[]) => { const r = spawnSync('npx', ['--no', '--', 'trueframe', ...a], { cwd: dir, env, encoding: 'utf8' }); if (r.status) throw new Error(`trueframe ${a.join(' ')} failed: ${r.stdout}${r.stderr}`); return r.stdout; };
     console.log(use('doctor'));
     console.log(use('init'));
-    const { $schema } = JSON.parse(readFileSync(join(dir, 'pixelforge.config.json'), 'utf8')) as { $schema: string };
-    if (!existsSync(join(dir, $schema))) throw new Error(`pixelforge.config.json names ${$schema}, which is not there`);
-    const agent = async (more: Record<string, string>) => { const c = new Client({ name: 'check', version: '1' }); await c.connect(new StdioClientTransport({ command: 'npx', args: ['--no', '--', 'pixelforge', 'mcp'], cwd: dir, env: { ...env, ...more } })); return { c, tools: (await c.listTools()).tools }; };
-    const [{ c, tools }, every] = await Promise.all([agent({}), agent({ PIXELFORGE_TOOLS: 'all' })]);
+    const { $schema } = JSON.parse(readFileSync(join(dir, 'trueframe.config.json'), 'utf8')) as { $schema: string };
+    if (!existsSync(join(dir, $schema))) throw new Error(`trueframe.config.json names ${$schema}, which is not there`);
+    const agent = async (more: Record<string, string>) => { const c = new Client({ name: 'check', version: '1' }); await c.connect(new StdioClientTransport({ command: 'npx', args: ['--no', '--', 'trueframe', 'mcp'], cwd: dir, env: { ...env, ...more } })); return { c, tools: (await c.listTools()).tools }; };
+    const [{ c, tools }, every] = await Promise.all([agent({}), agent({ TRUEFRAME_TOOLS: 'all' })]);
     // Goes through the parser, the browser and the core, which are the parts that can go missing.
     writeFileSync(join(dir, 'App.jsx'), 'export function Card() { return <p>Hi</p>; }');
     const project = await c.callTool({ name: 'project_get_conventions', arguments: {} });
     await Promise.all([c.close(), every.c.close()]);
     if (project.isError || !tools.length || tools.length > 20 || every.tools.length < 70) throw new Error(`The installed package does not work: ${JSON.stringify(project)}`);
-    if (!existsSync(join(dir, '.pixelforge'))) throw new Error('Its data is not in .pixelforge');
+    if (!existsSync(join(dir, '.trueframe'))) throw new Error('Its data is not in .trueframe');
     console.log(`Installed and used from ${dir}: ${tools.length} of ${every.tools.length} tools offered`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

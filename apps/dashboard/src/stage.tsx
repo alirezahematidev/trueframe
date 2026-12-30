@@ -1,4 +1,4 @@
-import type { Rect } from '@pixelforge/shared-types';
+import type { Rect } from '@trueframe/shared-types';
 import {
   useCallback,
   useEffect,

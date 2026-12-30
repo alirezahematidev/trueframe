@@ -1,9 +1,9 @@
 import { posix } from 'node:path';
-import type { GraphClient } from '@pixelforge/core-client';
-import type { Design } from '@pixelforge/design-source';
-import { fileName, frameComponents, kitScale, loadNodes, pascal, planBehaviour, type FindLinked } from '@pixelforge/code-generator';
-import { describeParts } from '@pixelforge/shared-types';
-import { componentFolder, matchTokens, readConventions, type ComponentInfo, type ComponentLink, type ProjectFiles, type ProjectProfile, type ProjectToken } from '@pixelforge/project-analyzer';
+import type { GraphClient } from '@trueframe/core-client';
+import type { Design } from '@trueframe/design-source';
+import { fileName, frameComponents, kitScale, loadNodes, pascal, planBehaviour, type FindLinked } from '@trueframe/code-generator';
+import { describeParts } from '@trueframe/shared-types';
+import { componentFolder, matchTokens, readConventions, type ComponentInfo, type ComponentLink, type ProjectFiles, type ProjectProfile, type ProjectToken } from '@trueframe/project-analyzer';
 
 export interface PlanInput {
   design: Design;

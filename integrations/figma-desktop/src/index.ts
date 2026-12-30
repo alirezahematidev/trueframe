@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { PixelForgeError, type Rect } from '@pixelforge/shared-types';
+import { TrueframeError, type Rect } from '@trueframe/shared-types';
 import { z } from 'zod';
 
 const Content = z.array(z.looseObject({ type: z.string(), text: z.string().optional(), data: z.string().optional(), mimeType: z.string().optional() }));
@@ -17,7 +17,7 @@ const TYPES: Record<string, string> = {
   polygon: 'REGULAR_POLYGON',
 };
 
-interface RawNode { id: string; name: string; type: string; visible?: boolean; absoluteBoundingBox?: Rect; pixelforgePartial: string; children: RawNode[] }
+interface RawNode { id: string; name: string; type: string; visible?: boolean; absoluteBoundingBox?: Rect; trueframePartial: string; children: RawNode[] }
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescape = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => {
@@ -32,7 +32,7 @@ export function parseMetadataXml(xml: string): RawNode[] {
   const tag = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
   for (const [, closing, name = '', attrs = '', selfClosing] of xml.matchAll(tag)) {
     if (closing) {
-      if (stack.at(-1)?.tag !== name) throw new PixelForgeError('bad_metadata', `Unbalanced </${name}> in Figma metadata`);
+      if (stack.at(-1)?.tag !== name) throw new TrueframeError('bad_metadata', `Unbalanced </${name}> in Figma metadata`);
       stack.pop();
       continue;
     }
@@ -45,7 +45,7 @@ export function parseMetadataXml(xml: string): RawNode[] {
     const node: RawNode = {
       id: a['id'], name: a['name'] ?? '', type: TYPES[name] ?? name.toUpperCase().replaceAll('-', '_'),
       ...(a['hidden'] === 'true' ? { visible: false } : {}),
-      ...(box ? { absoluteBoundingBox: box } : {}), pixelforgePartial: DESKTOP_MISSING, children: [],
+      ...(box ? { absoluteBoundingBox: box } : {}), trueframePartial: DESKTOP_MISSING, children: [],
     };
     (up?.node.children ?? roots).push(node);
     if (!selfClosing) stack.push({ node, x: box?.x ?? up?.x ?? 0, y: box?.y ?? up?.y ?? 0, tag: name });
@@ -65,17 +65,17 @@ export class FigmaDesktopProvider {
   constructor(url = 'http://127.0.0.1:3845/mcp') {
     this.url = new URL(url);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(this.url.hostname)) {
-      throw new PixelForgeError('blocked_host', 'The Figma desktop provider must be on this machine');
+      throw new TrueframeError('blocked_host', 'The Figma desktop provider must be on this machine');
     }
   }
 
   async #connect(): Promise<Client> {
-    const client = new Client({ name: 'pixelforge', version: '0.1.0' });
+    const client = new Client({ name: 'trueframe', version: '0.1.0' });
     try {
       await client.connect(new StreamableHTTPClientTransport(this.url));
     } catch (e) {
       this.#client = undefined;
-      throw new PixelForgeError('figma_desktop_unavailable', `Figma desktop did not answer at ${this.url.origin}: ${(e as Error).message}`,
+      throw new TrueframeError('figma_desktop_unavailable', `Figma desktop did not answer at ${this.url.origin}: ${(e as Error).message}`,
         'Open the file in the Figma desktop app and enable the desktop MCP server in Dev Mode.');
     }
     client.onclose = () => { this.#client = undefined; };
@@ -89,11 +89,11 @@ export class FigmaDesktopProvider {
       // The app was started again, and does not know this connection any more.
       if (this.#client === mine) this.#client = undefined;
       if (again && !/timed out/i.test((e as Error).message)) return this.#call(name, args, false);
-      throw new PixelForgeError('figma_desktop_error', `The Figma desktop app did not answer ${name}: ${(e as Error).message.slice(0, 200)}`);
+      throw new TrueframeError('figma_desktop_error', `The Figma desktop app did not answer ${name}: ${(e as Error).message.slice(0, 200)}`);
     }
     const content = Content.parse(r.content);
     const text = content.filter((c) => c.type === 'text').map((c) => c.text ?? '');
-    if (r.isError || /^\[MCP server\]/.test(text[0] ?? '')) throw new PixelForgeError('figma_desktop_error', text.join(' ').slice(0, 300) || `${name} failed`);
+    if (r.isError || /^\[MCP server\]/.test(text[0] ?? '')) throw new TrueframeError('figma_desktop_error', text.join(' ').slice(0, 300) || `${name} failed`);
     return { content, text };
   }
 
@@ -105,7 +105,7 @@ export class FigmaDesktopProvider {
   async getScreenshot(nodeId: string): Promise<{ data: Uint8Array; mime: string }> {
     const { content, text } = await this.#call('get_screenshot', { nodeId });
     const img = content.find((c) => c.type === 'image' && c.data);
-    if (!img?.data) throw new PixelForgeError('figma_desktop_error', `No screenshot for ${nodeId}: ${text.join(' ').slice(0, 200)}`, 'Check that the file containing this node is the active tab in Figma.');
+    if (!img?.data) throw new TrueframeError('figma_desktop_error', `No screenshot for ${nodeId}: ${text.join(' ').slice(0, 200)}`, 'Check that the file containing this node is the active tab in Figma.');
     return { data: Buffer.from(img.data, 'base64'), mime: img.mimeType ?? 'image/png' };
   }
 
@@ -119,7 +119,7 @@ export class FigmaDesktopProvider {
   async getVariables(nodeId: string): Promise<Record<string, unknown>> {
     const { text } = await this.#call('get_variable_defs', { nodeId });
     const r = z.record(z.string(), z.unknown()).safeParse(json(text[0]));
-    if (!r.success) throw new PixelForgeError('figma_desktop_error', `Figma desktop listed no variables for ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
+    if (!r.success) throw new TrueframeError('figma_desktop_error', `Figma desktop listed no variables for ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
     return r.data;
   }
 
@@ -127,7 +127,7 @@ export class FigmaDesktopProvider {
   async getMotion(nodeId: string): Promise<unknown> {
     const { text } = await this.#call('get_motion_context', { nodeId, recursive: true, clientFrameworks: 'html' });
     const r = z.looseObject({ nodes: z.array(z.unknown()) }).safeParse(json(text[0]));
-    if (!r.success) throw new PixelForgeError('figma_desktop_error', `Figma desktop did not describe the animations of ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
+    if (!r.success) throw new TrueframeError('figma_desktop_error', `Figma desktop did not describe the animations of ${nodeId}: ${(text[0] ?? '').slice(0, 200)}`);
     return r.data;
   }
 
@@ -135,7 +135,7 @@ export class FigmaDesktopProvider {
   async getNodeResponse(nodeId: string): Promise<Record<string, unknown>> {
     const { text } = await this.#call('get_metadata', { nodeId });
     const root = text.filter((t) => t.trimStart().startsWith('<')).flatMap(parseMetadataXml).find((n) => n.id === nodeId);
-    if (!root) throw new PixelForgeError('figma_desktop_error', `Figma desktop returned no data for node ${nodeId}`, 'Check that the file containing this node is the active tab in Figma.');
+    if (!root) throw new TrueframeError('figma_desktop_error', `Figma desktop returned no data for node ${nodeId}`, 'Check that the file containing this node is the active tab in Figma.');
     return { name: '', nodes: { [nodeId]: { document: root } } };
   }
 

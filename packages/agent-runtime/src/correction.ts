@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import type { Change, Log, Measured, Unfixed } from '@pixelforge/agent-workflows';
-import type { GraphClient } from '@pixelforge/core-client';
-import type { LlmProvider, LlmRequest, Part } from '@pixelforge/llm';
-import { ProjectFiles } from '@pixelforge/project-analyzer';
-import type { Store } from '@pixelforge/storage';
+import type { Change, Log, Measured, Unfixed } from '@trueframe/agent-workflows';
+import type { GraphClient } from '@trueframe/core-client';
+import type { LlmProvider, LlmRequest, Part } from '@trueframe/llm';
+import { ProjectFiles } from '@trueframe/project-analyzer';
+import type { Store } from '@trueframe/storage';
 import { z } from 'zod';
 import { agentTool, runAgent, type AgentTool, type Budget } from './agent.ts';
 

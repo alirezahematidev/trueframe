@@ -38,9 +38,9 @@ describe('it follows the project', () => {
     expect(g).toMatchObject({ componentFile: 'src/components/ProductCard.jsx', styling: 'css-modules', reused: [{ component: 'Button', props: { variant: 'Primary', size: 'Large' } }] });
     expect(code).toContain("import { Button } from './Button';");
     expect(code).toMatch(/<Button .*variant="Primary".*>Add to cart<\/Button>/);
-    expect(code).toContain('<h2 className={styles.title} data-pixelforge-node="10:3">Running shoe</h2>');
+    expect(code).toContain('<h2 className={styles.title} data-trueframe-node="10:3">Running shoe</h2>');
     expect(css).toContain('color: var(--text-strong);');
-    expect(g.preview?.files.map((f) => f.path)).toEqual(['pixelforge-preview/index.html', 'pixelforge-preview/main.jsx']);
+    expect(g.preview?.files.map((f) => f.path)).toEqual(['trueframe-preview/index.html', 'trueframe-preview/main.jsx']);
     expect(g.preview?.files[1]?.content).toContain("import '../src/site.css';");
   });
   test('Tailwind, Vue and Svelte each get their own form', async () => {
@@ -66,7 +66,7 @@ describe('it follows the project', () => {
       const props = [{ figma: 'Variant', prop: 'look', values: { Primary: 'solid' } }, { figma: 'Size', prop: null, values: {} }, { figma: 'Label', prop: 'label', values: {} }];
       const g = await make(root, { links: await link({ props, defaults: { wide: 'true' } }) });
       expect(g.files[0]?.content).toContain('import Cta from "./Cta";');
-      expect(g.files[0]?.content).toMatch(/data-pixelforge-node="10:5">\s*<Cta label="Add to cart" look="solid" wide \/>/);
+      expect(g.files[0]?.content).toMatch(/data-trueframe-node="10:5">\s*<Cta label="Add to cart" look="solid" wide \/>/);
       expect(g.notes.join()).not.toContain('Cta');
       // The new component may have the same name.
       const same = await make(root, { name: 'Cta', directory: 'src/pages', links: await link({ props, defaults: {} }) });

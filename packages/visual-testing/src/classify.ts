@@ -1,5 +1,5 @@
-import type { ElementInfo } from '@pixelforge/browser-runner';
-import type { DesignNode, ImageReport, Rect, RegionScore } from '@pixelforge/shared-types';
+import type { ElementInfo } from '@trueframe/browser-runner';
+import type { DesignNode, ImageReport, Rect, RegionScore } from '@trueframe/shared-types';
 import type { Picture } from './pictures.ts';
 import { looseText, union, type MappedNode, type MappingResult } from './mapping.ts';
 
@@ -353,7 +353,7 @@ export function classify(input: ClassifyInput): Classification {
     if (!node.typography?.characters.trim() || mapping.mappings.has(node.id)) continue;
     check('typography', false);
     add({ nodeId: node.id, nodeName: node.name, selector: null, confidence: 0.85, category: 'missing-element', property: 'text', expected: node.typography.characters, actual: null, difference: 'not on the page',
-      region: region.visibleBounds, suggestion: 'Add this text, or tag its element with data-pixelforge-node if the content is dynamic' });
+      region: region.visibleBounds, suggestion: 'Add this text, or tag its element with data-trueframe-node if the content is dynamic' });
   }
   const graphHasText = nodes.some((n) => n.node.typography);
   const mapped = new Set([...mapping.mappings.values()].flatMap((m) => m.elements));

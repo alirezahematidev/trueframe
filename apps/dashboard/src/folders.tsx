@@ -1,4 +1,4 @@
-import type { Listing } from '@pixelforge/api/folders';
+import type { Listing } from '@trueframe/api/folders';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { get, useLoad } from './api.ts';
@@ -14,7 +14,7 @@ interface Ask {
 }
 const asked = signal<Ask | null>(null);
 /** Lets someone point at a folder of this computer. A web page only ever learns the name of what is chosen in the system's own
- * window, never its path, so PixelForge lists the folders itself. */
+ * window, never its path, so Trueframe lists the folders itself. */
 export const pickFolder = (q: Omit<Ask, 'answer'>): Promise<string | null> =>
   new Promise((r) => {
     asked.get()?.answer(null);

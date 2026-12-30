@@ -11,13 +11,13 @@ import { htmlProject, writeFiles } from './support/project.ts';
 import { mockApp, mockFigma, tempDir } from './support/servers.ts';
 
 const design = 'https://www.figma.com/design/abcDEF1234567890/Shop?node-id=10-1';
-/** `PIXELFORGE_BIN` tests an installed package instead of the sources. */
-const main = process.env['PIXELFORGE_BIN'] ?? fileURLToPath(new URL('../apps/cli/src/main.ts', import.meta.url));
+/** `TRUEFRAME_BIN` tests an installed package instead of the sources. */
+const main = process.env['TRUEFRAME_BIN'] ?? fileURLToPath(new URL('../apps/cli/src/main.ts', import.meta.url));
 let dir: ReturnType<typeof tempDir>;
 let figma: Awaited<ReturnType<typeof mockFigma>>;
 const cli = (...args: string[]) => cliIn(dir.path, {}, ...args);
 const cliIn = (cwd: string, more: Record<string, string>, ...args: string[]) => new Promise<{ code: number; out: string; err: string }>((done) => {
-  const env = { PATH: process.env['PATH'], HOME: process.env['HOME'], FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data'), ...more };
+  const env = { PATH: process.env['PATH'], HOME: process.env['HOME'], FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data'), ...more };
   const child = execFile(process.execPath, [main, ...args], { env, cwd }, (_, out, err) => done({ code: child.exitCode ?? -1, out, err }));
 });
 
@@ -53,7 +53,7 @@ test('a run that fails says what to do next', async () => {
 
 test('mistakes are explained, not dumped', async () => {
   const [none, bad, option, link] = await Promise.all([cli(), cli('nonsense'), cli('dashboard', '--prt', '1'), cli('run', 'https://example.com/x', join(dir.path, 'site'), '--allow', 'write')]);
-  expect(none).toMatchObject({ code: 0, out: expect.stringContaining('pixelforge <command>') });
+  expect(none).toMatchObject({ code: 0, out: expect.stringContaining('trueframe <command>') });
   expect(bad.code).toBe(2);
   expect(option).toMatchObject({ code: 2, err: expect.stringContaining("'--prt'") });
   expect(link.code).toBe(2);
@@ -68,23 +68,23 @@ test('doctor names what is there, without showing keys', async () => {
 
 test('init sets an app up once, and the dashboard tells the agents of the app', async () => {
   const app = join(dir.path, 'app');
-  writeFiles(app, { 'package.json': '{"name":"app","devDependencies":{"pixelforge":"1"}}', 'node_modules/pixelforge/package.json': '{}', 'src/a.txt': '' });
-  const own = { PIXELFORGE_DATA: '', PIXELFORGE_HOME: join(dir.path, 'person'), HOME: join(dir.path, 'nobody') };
+  writeFiles(app, { 'package.json': '{"name":"app","devDependencies":{"trueframe":"1"}}', 'node_modules/trueframe/package.json': '{}', 'src/a.txt': '' });
+  const own = { TRUEFRAME_DATA: '', TRUEFRAME_HOME: join(dir.path, 'person'), HOME: join(dir.path, 'nobody') };
   const first = await cliIn(join(app, 'src'), own, 'init');
-  expect(first.out, first.err).toMatch(/pixelforge\.config\.json was written[\s\S]*\.pixelforge holds[\s\S]*added to .*\.mcp\.json[\s\S]*Data folder: .*app\/\.pixelforge/);
-  expect(JSON.parse(readFileSync(join(app, 'pixelforge.config.json'), 'utf8'))).toEqual({ port: 4777 });
+  expect(first.out, first.err).toMatch(/trueframe\.config\.json was written[\s\S]*\.trueframe holds[\s\S]*added to .*\.mcp\.json[\s\S]*Data folder: .*app\/\.trueframe/);
+  expect(JSON.parse(readFileSync(join(app, 'trueframe.config.json'), 'utf8'))).toEqual({ port: 4777 });
   // It ends with what it is for, and with what is still missing before that.
-  expect(first.out).toMatch(/missing {2}Browser[\s\S]*Claude Code: knows PixelForge from [\s\S]*Next:\n {2}1\. Get what is marked as missing[\s\S]*2\. Start your app[\s\S]*3\. In Claude Code, paste the Figma link[\s\S]*\/mcp__pixelforge__design <link>/);
-  expect((await cliIn(app, { ...own, FIGMA_TOKEN: '' }, 'doctor')).out).toMatch(/Next:\n[\s\S]*2\. Let it read Figma: pixelforge dashboard/);
-  expect(existsSync(join(app, '.pixelforge/.gitignore'))).toBe(true);
-  writeFiles(app, { 'pixelforge.config.json': '{"port":0}' });
-  expect(await cliIn(app, own, 'dashboard')).toMatchObject({ code: 2, err: expect.stringMatching(/pixelforge\.config\.json: [\s\S]*port/) });
-  writeFiles(app, { 'pixelforge.config.json': '{"permissions":["write"]}' });
+  expect(first.out).toMatch(/missing {2}Browser[\s\S]*Claude Code: knows Trueframe from [\s\S]*Next:\n {2}1\. Get what is marked as missing[\s\S]*2\. Start your app[\s\S]*3\. In Claude Code, paste the Figma link[\s\S]*\/mcp__trueframe__design <link>/);
+  expect((await cliIn(app, { ...own, FIGMA_TOKEN: '' }, 'doctor')).out).toMatch(/Next:\n[\s\S]*2\. Let it read Figma: trueframe dashboard/);
+  expect(existsSync(join(app, '.trueframe/.gitignore'))).toBe(true);
+  writeFiles(app, { 'trueframe.config.json': '{"port":0}' });
+  expect(await cliIn(app, own, 'dashboard')).toMatchObject({ code: 2, err: expect.stringMatching(/trueframe\.config\.json: [\s\S]*port/) });
+  writeFiles(app, { 'trueframe.config.json': '{"permissions":["write"]}' });
   const again = await cliIn(app, own, 'init');
-  expect(again.out).toMatch(/is there already and stays as it is[\s\S]*already knows PixelForge[\s\S]*Waiting for you to allow in the dashboard: write files/);
-  expect(JSON.parse((await cliIn(app, own, 'connect', '--print')).out)).toEqual({ mcpServers: { pixelforge: { type: 'stdio', command: 'npx', args: ['--no', '--', 'pixelforge', 'mcp'] } } });
+  expect(again.out).toMatch(/is there already and stays as it is[\s\S]*already knows Trueframe[\s\S]*Waiting for you to allow in the dashboard: write files/);
+  expect(JSON.parse((await cliIn(app, own, 'connect', '--print')).out)).toEqual({ mcpServers: { trueframe: { type: 'stdio', command: 'npx', args: ['--no', '--', 'trueframe', 'mcp'] } } });
   // It runs until it is stopped.
-  const seat = new AgentSeat(own.PIXELFORGE_HOME, { cwd: app, root: app, dataDir: join(app, '.pixelforge'), version: '1' });
+  const seat = new AgentSeat(own.TRUEFRAME_HOME, { cwd: app, root: app, dataDir: join(app, '.trueframe'), version: '1' });
   seat.set({ client: 'my-agent' });
   const child = spawn(process.execPath, [main, 'dashboard'], { cwd: app, env: { PATH: process.env['PATH'], ...own }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {

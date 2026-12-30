@@ -6,7 +6,7 @@ import type {
   Scene,
   SceneAction,
   Transition,
-} from '@pixelforge/shared-types';
+} from '@trueframe/shared-types';
 
 /** Plays a prototype: what is shown, and what a pointer, a key or time does to it. It knows nothing of the page. */
 
@@ -69,7 +69,7 @@ const TRIGGERS: Record<Interaction['trigger'], string> = {
   key: 'On a key',
   media_hit: 'When a video reaches a time',
   media_end: 'When a video ends',
-  unknown: 'On something PixelForge does not know',
+  unknown: 'On something Trueframe does not know',
 };
 export const triggerWords = (i: Pick<Interaction, 'trigger' | 'delayMs'>) =>
   i.trigger === 'delay' && i.delayMs !== undefined ? `After ${Math.round(i.delayMs)} ms` : TRIGGERS[i.trigger];
@@ -101,7 +101,7 @@ export function actionWords(a: Pick<PrototypeAction, 'kind' | 'url'>, to: string
     case 'media':
       return 'controls a video';
     default:
-      return 'does something PixelForge does not know';
+      return 'does something Trueframe does not know';
   }
 }
 export const viaWords = (t: Transition | null | undefined): string =>

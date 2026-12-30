@@ -16,5 +16,5 @@ geometry.workspace = true
 image.workspace = true
 
 [[bin]]
-name = "pixelforge-core"
+name = "trueframe-core"
 path = "src/main.rs"

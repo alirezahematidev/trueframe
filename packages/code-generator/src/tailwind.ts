@@ -1,4 +1,4 @@
-import type { TailwindTheme } from '@pixelforge/project-analyzer';
+import type { TailwindTheme } from '@trueframe/project-analyzer';
 import type { Css } from './tree.ts';
 import { sorted } from './styles.ts';
 

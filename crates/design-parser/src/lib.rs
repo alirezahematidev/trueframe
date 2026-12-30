@@ -142,7 +142,7 @@ fn visit(
     let interactions = prototype::interactions(&value, &mut warnings);
     let motion = motion::read(&value, &mut warnings);
     unsupported(&raw_node.extra, "", &mut warnings);
-    if let Some(missing) = &raw_node.pixelforge_partial {
+    if let Some(missing) = &raw_node.trueframe_partial {
         // Everything else would only repeat that the source did not report it.
         warnings.retain(|w| w.code == "parse_failed");
         warn(&mut warnings, "partial_source", None, format!("the source did not report: {missing}"));
@@ -214,14 +214,14 @@ pub(crate) fn warn(w: &mut Vec<Warning>, code: &str, property: Option<&str>, mes
 }
 
 /// Known fields with no effect on how a node looks or is laid out. `interactions`, `annotations`
-/// and `pixelforgeMotion` are read by `prototype` and `motion`.
+/// and `trueframeMotion` are read by `prototype` and `motion`.
 const NON_VISUAL: &[&str] = &[
     "pluginData", "sharedPluginData", "exportSettings", "interactions", "transitionNodeID",
     "transitionDuration", "transitionEasing", "prototypeStartNodeID", "prototypeDevice",
     "flowStartingPoints", "devStatus", "annotations", "measurements", "sectionContentsHidden",
     "layoutGrids", "documentationLinks", "isFixed", "layoutVersion",
     // The editable form of a path. `fillGeometry` and `strokeGeometry` hold its outline.
-    "vectorNetwork", "pixelforgeMotion",
+    "vectorNetwork", "trueframeMotion",
 ];
 
 /// Fields that say nothing while they hold their default.

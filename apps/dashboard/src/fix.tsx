@@ -1,4 +1,4 @@
-import type { AgentCheck, FixRequest, FixView } from '@pixelforge/agent-workflows';
+import type { AgentCheck, FixRequest, FixView } from '@trueframe/agent-workflows';
 import { useState } from 'react';
 
 import { ApiError, href, post } from './api.ts';
@@ -101,7 +101,7 @@ export function FixRequestText() {
         </CopyButton>
       }
     >
-      <p>{r.why} Any agent that has PixelForge connected can do the same with this text.</p>
+      <p>{r.why} Any agent that has Trueframe connected can do the same with this text.</p>
       <pre className="request" dir="auto">
         {r.text}
       </pre>

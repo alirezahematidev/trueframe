@@ -1,5 +1,5 @@
-import type { ElementInfo } from '@pixelforge/browser-runner';
-import type { DesignNode, Rect, Region } from '@pixelforge/shared-types';
+import type { ElementInfo } from '@trueframe/browser-runner';
+import type { DesignNode, Rect, Region } from '@trueframe/shared-types';
 
 export interface MappedNode { node: DesignNode; region: Region }
 export interface Mapping {
@@ -37,7 +37,7 @@ const paintsSomething = (e: ElementInfo) => {
 };
 
 /**
- * Pairs Figma nodes with elements: `data-pixelforge-node` first, then text, then
+ * Pairs Figma nodes with elements: `data-trueframe-node` first, then text, then
  * position. Guesses carry a lower confidence and never override an attribute.
  */
 export function mapNodes(nodes: MappedNode[], elements: ElementInfo[]): MappingResult {

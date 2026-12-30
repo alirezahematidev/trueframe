@@ -1,5 +1,5 @@
-import type { ElementInfo } from '@pixelforge/browser-runner';
-import type { Rect } from '@pixelforge/shared-types';
+import type { ElementInfo } from '@trueframe/browser-runner';
+import type { Rect } from '@trueframe/shared-types';
 import { colorGap, families, parseColor, px, round, sameBorder, sameColor, visibleShadows } from './classify.ts';
 import { apart, hex, lookOfElement, lookOfNode, type Look } from './lookalike.ts';
 import { looseText, type MappedNode } from './mapping.ts';

@@ -14,7 +14,7 @@ const DEV = `import http from 'node:http'; import { existsSync, readFileSync } f
 const s = http.createServer((q, r) => {
   const font = q.url.startsWith('/fonts/') && existsSync('.' + q.url);
   if (font) return r.end(readFileSync('.' + q.url));
-  if (process.env.SERVES !== 'no' && /^\\/pixelforge-preview\\/?$/.test(q.url) && existsSync('src/pages/pixelforge-preview.tsx')) return r.setHeader('content-type', 'text/html').end(readFileSync('page.html'));
+  if (process.env.SERVES !== 'no' && /^\\/trueframe-preview\\/?$/.test(q.url) && existsSync('src/pages/trueframe-preview.tsx')) return r.setHeader('content-type', 'text/html').end(readFileSync('page.html'));
   r.statusCode = q.url === '/' ? 200 : 404; r.end('');
 }).listen(0, '127.0.0.1', () => console.log('- Local: http://127.0.0.1:' + s.address().port));`;
 /** Refuses every use of the Button, the way tsc says it. */
@@ -58,7 +58,7 @@ test('what the type check refuses is written again without the component it refu
   expect(code()).toContain('Add to cart');
   // Formatted, without the names for the comparison, and nothing temporary is left.
   expect(code().startsWith('/* tidy */\n')).toBe(true);
-  expect(code()).not.toContain('data-pixelforge');
+  expect(code()).not.toContain('data-trueframe');
   expect(readdirSync(join(dir.path, 'src/pages'))).toEqual(['index.tsx']);
   // The same design again starts from the first draft, and may replace what it left itself.
   const finished = code();
@@ -91,12 +91,12 @@ test('without the right to run commands, nothing is formatted', async () => {
 test('a server that does not show the new page is named as the reason, and the work is kept', async () => {
   writeFiles(dir.path, { 'dev.mjs': DEV.replace("process.env.SERVES !== 'no'", 'false') });
   const r = await run();
-  expect(r).toMatchObject({ status: 'failed', stage: 'execute', error: expect.stringMatching(/does not serve the page that shows the new component: .*\/pixelforge-preview.* answers HTTP 404/) });
+  expect(r).toMatchObject({ status: 'failed', stage: 'execute', error: expect.stringMatching(/does not serve the page that shows the new component: .*\/trueframe-preview.* answers HTTP 404/) });
   expect(existsSync(join(dir.path, FILE))).toBe(true);
   // Once it does, the run goes on from there.
   writeFiles(dir.path, { 'dev.mjs': DEV });
   w.resume(r.runId);
   await w.wait(r.runId, 50_000);
   expect(describeRun(h.store, r.runId)).toMatchObject({ status: 'completed', verdict: 'pass' });
-  expect(code()).not.toContain('data-pixelforge');
+  expect(code()).not.toContain('data-trueframe');
 }, 60_000);

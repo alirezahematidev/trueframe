@@ -344,7 +344,7 @@ fn a_variable_that_could_not_be_named_says_why_and_costs_no_confidence() {
     let ctx = Context { variables: Some(Variables(serde_json::from_value(json!({
         "variables": {"V:1": {"id": "V:1", "name": "color/bg", "variableCollectionId": "", "resolvedType": "COLOR", "valuesByMode": {"": {"r": 1, "g": 1, "b": 1, "a": 1}}}},
         "variableCollections": {"": {"id": "", "name": "", "defaultModeId": "", "modes": [{"modeId": "", "name": ""}]}},
-        "pixelforgeUnnamed": {"V:2": "two names are possible"},
+        "trueframeUnnamed": {"V:2": "two names are possible"},
     })).unwrap())), ..Default::default() };
     let bound = |id: &str| json!({"type": "VARIABLE_ALIAS", "id": id});
     let ns = parse_tree(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "boundVariables": {"fills": [bound("V:1")], "itemSpacing": bound("V:2"), "opacity": bound("V:3")}}), &ctx);
@@ -359,7 +359,7 @@ fn a_variable_that_could_not_be_named_says_why_and_costs_no_confidence() {
 fn keyframes_become_the_css_properties_they_move() {
     let key = |at: f64, value: f64, easing: &str| json!({"timelinePosition": at, "value": value, "easing": {"type": easing}});
     let binding = |base: f64, op: &str, keys: Vec<Value>| json!({"baseValue": base, "timelineDuration": 2, "tracks": [{"id": "t", "keyframeOperation": op, "keyframes": keys}]});
-    let motion = |animations: Value| parse(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "pixelforgeMotion": {"animations": animations, "loop": "loop"}})).remove(0);
+    let motion = |animations: Value| parse(json!({"id": "1:1", "type": "FRAME", "absoluteBoundingBox": bbox(0., 0., 10., 10.), "trueframeMotion": {"animations": animations, "loop": "loop"}})).remove(0);
     let n = motion(json!({
         "OPACITY": binding(1., "SET", vec![key(1., 1., "LINEAR"), key(0., 0., "EASE_OUT")]),
         "TRANSLATION_X": binding(40., "SET", vec![key(0., 20., "EASE_OUT"), key(0.5, 40., "LINEAR")]),

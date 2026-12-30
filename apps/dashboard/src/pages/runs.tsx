@@ -1,5 +1,5 @@
-import type { describeRun, FixView } from '@pixelforge/agent-workflows';
-import type { Finding } from '@pixelforge/visual-testing';
+import type { describeRun, FixView } from '@trueframe/agent-workflows';
+import type { Finding } from '@trueframe/visual-testing';
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { get, go, href, post, put, tool, useAction, useEvents, useLoad, type Route, type RunEvent } from '../api.ts';
@@ -433,13 +433,13 @@ function NewRun({ query }: { query: URLSearchParams }) {
             }
           >
             <strong>
-              PixelForge may not {missing.map((m) => (m === 'write' ? 'write files' : 'run projects')).join(' or ')} yet
+              Trueframe may not {missing.map((m) => (m === 'write' ? 'write files' : 'run projects')).join(' or ')} yet
             </strong>
             <span>
               {locked && asked.length < missing.length
                 ? locked === 'file'
-                  ? 'pixelforge.config.json decides this. Add it to the permissions there.'
-                  : 'An environment variable decides this. Change it where PixelForge is started.'
+                  ? 'trueframe.config.json decides this. Add it to the permissions there.'
+                  : 'An environment variable decides this. Change it where Trueframe is started.'
                 : missing.includes('run')
                   ? 'The workflow writes in your project and starts its own dev script.'
                   : 'The workflow writes in your project. Every change can be undone.'}

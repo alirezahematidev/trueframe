@@ -49,7 +49,7 @@ export const frame = {
     label('50:6', 16, 224, 84, 'To reviews', '#111827', { name: 'To reviews', interactions: [on('ON_CLICK', to('50:9', 'SCROLL_TO', ease(300)))] }),
     label('50:7', 16, 264, 44, 'Menu', '#111827', { name: 'Menu', interactions: [on('ON_CLICK', to('70:2', 'OVERLAY'))] }),
     { id: '50:8', name: 'Spinner', type: 'RECTANGLE', ...box(16, 304, 24, 24), layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FIXED', cornerRadius: 4, fills: solid('#2563EB'),
-      pixelforgeMotion: { loop: 'loop', source: 'plugin', animations: {
+      trueframeMotion: { loop: 'loop', source: 'plugin', animations: {
         ROTATION: { baseValue: 0, timelineDuration: 1.2, tracks: [{ keyframeOperation: 'SET', keyframes: [{ timelinePosition: 0, value: 0, easing: { type: 'LINEAR' } }, { timelinePosition: 1.2, value: -360, easing: { type: 'LINEAR' } }] }] },
         OPACITY: { baseValue: 1, timelineDuration: 1.2, tracks: [{ keyframeOperation: 'SET', keyframes: [{ timelinePosition: 0, value: 1, easing: { type: 'EASE_IN' } }, { timelinePosition: 0.6, value: 0.4, easing: { type: 'EASE_OUT' } }, { timelinePosition: 1.2, value: 1, easing: { type: 'LINEAR' } }] }] },
         FILLS: [{ tracks: [] }],

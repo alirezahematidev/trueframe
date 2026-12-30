@@ -12,7 +12,7 @@ const html = (n: Node, at: { x: number; y: number }): string => {
   return `<div style="position:absolute;left:${b.x - at.x}px;top:${b.y - at.y}px;width:${b.width}px;height:${b.height}px;opacity:${n.opacity ?? 1};${look}">${n.characters ?? ''}${(n.children ?? []).map((c) => html(c, b)).join('')}</div>`;
 };
 /**
- * A browser to draw with. What it draws is compared with what PixelForge captures, so it is started the same way:
+ * A browser to draw with. What it draws is compared with what Trueframe captures, so it is started the same way:
  * started plainly, Chromium on Linux hints text and the same words come out as other pixels than in the capture.
  */
 export const drawingBrowser = (): Promise<Browser> => chromium.launch({ args: [...STEADY] });

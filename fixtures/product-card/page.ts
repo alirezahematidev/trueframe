@@ -1,5 +1,5 @@
 export interface PageOptions {
-  /** Add `data-pixelforge-node` attributes. */
+  /** Add `data-trueframe-node` attributes. */
   tagged?: boolean;
   /** Extra CSS, to seed defects. */
   css?: string;
@@ -14,7 +14,7 @@ export interface PageOptions {
 
 /** The product card, built the way its design says. */
 export function page({ tagged = false, css = '', title = 'Running shoe', extra = '', omitDescription = false, boldFont = 'inter-latin-700-normal', picture = '' }: PageOptions = {}): string {
-  const id = (v: string) => (tagged ? ` data-pixelforge-node="${v}"` : '');
+  const id = (v: string) => (tagged ? ` data-trueframe-node="${v}"` : '');
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Card</title><style>
 @font-face { font-family: Inter; font-weight: 400; src: url(/fonts/inter-latin-400-normal.woff2); }
 @font-face { font-family: Inter; font-weight: 700; src: url(/fonts/${boldFont}.woff2); }

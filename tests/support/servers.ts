@@ -12,7 +12,7 @@ export async function serve(handler: RequestListener): Promise<{ url: string; ho
   return { url: `http://${host}`, host, close: () => new Promise((r) => { s.closeAllConnections(); s.close(() => r()); }) };
 }
 export function tempDir(): { path: string; remove(): void } {
-  const path = mkdtempSync(join(tmpdir(), 'pixelforge-test-'));
+  const path = mkdtempSync(join(tmpdir(), 'trueframe-test-'));
   return { path, remove: () => rmSync(path, { recursive: true, force: true }) };
 }
 

@@ -1,10 +1,10 @@
 import { posix } from 'node:path';
-import type { GraphClient, TokensReport } from '@pixelforge/core-client';
+import type { GraphClient, TokensReport } from '@trueframe/core-client';
 import {
   attributeScale, componentFolder, computeTokens, cssVariables, glyphOf, matchTokens, numericProps, packageStyles, pageFont, readConventions, rootAttributes, rootFontSize, tailwindTheme,
   type ComponentInfo, type ComponentLink, type Conventions, type ProjectFiles, type ProjectProfile, type ProjectToken, type TailwindTheme,
-} from '@pixelforge/project-analyzer';
-import { PixelForgeError, type Behaviour, type DesignNode, type Device } from '@pixelforge/shared-types';
+} from '@trueframe/project-analyzer';
+import { TrueframeError, type Behaviour, type DesignNode, type Device } from '@trueframe/shared-types';
 import { applyBehaviour, planBehaviour, type BehaviourPlan, type FindLinked } from './behaviour.ts';
 import { emit, EVENTS, importPath, type Dialect, type EmittedFile, type Styling } from './emit.ts';
 import { kebab, pascal } from './names.ts';
@@ -32,7 +32,7 @@ export interface GenerateInput extends DesignContext {
   name?: string | undefined;
   directory?: string | undefined;
   styling?: Styling | undefined;
-  /** `data-pixelforge-node` attributes, which let comparisons name the wrong element. */
+  /** `data-trueframe-node` attributes, which let comparisons name the wrong element. */
   tagNodes?: boolean | undefined;
 }
 export interface Generated {
@@ -189,10 +189,10 @@ export async function expectedBehaviour(o: DesignContext): Promise<Behaviour[]> 
 export async function generate(o: GenerateInput): Promise<Generated> {
   const { profile, files } = o;
   const dialect = DIALECTS[profile.framework?.name ?? ''];
-  if (!dialect) throw new PixelForgeError('framework_not_supported', `Code generation does not support ${profile.framework?.name ?? 'an unknown framework'}`, `Supported: ${Object.keys(DIALECTS).join(', ')}. Write the code from design_get_normalized_tree instead.`);
+  if (!dialect) throw new TrueframeError('framework_not_supported', `Code generation does not support ${profile.framework?.name ?? 'an unknown framework'}`, `Supported: ${Object.keys(DIALECTS).join(', ')}. Write the code from design_get_normalized_tree instead.`);
   const typescript = profile.language.value === 'typescript';
   const chosen = o.styling ? { styling: o.styling, reason: 'requested' } : chooseStyling(profile, dialect);
-  if (chosen.styling === 'tailwind' && !profile.styling.some((s) => s.value.startsWith('Tailwind'))) throw new PixelForgeError('styling_not_available', 'The project does not use Tailwind CSS');
+  if (chosen.styling === 'tailwind' && !profile.styling.some((s) => s.value.startsWith('Tailwind'))) throw new TrueframeError('styling_not_available', 'The project does not use Tailwind CSS');
   const styling = dialect !== 'react' && chosen.styling === 'css-modules' ? 'css' : chosen.styling;
   const prepared = await prepare(o);
   const { nodes, reuse, device } = prepared;
@@ -243,7 +243,7 @@ export async function generate(o: GenerateInput): Promise<Generated> {
   const preview = previewFor(profile, files, dialect, component, out.componentFile, typescript, language, conventions, out.events.map((e) => ({ name: e, ...EVENTS[e] })));
   if (!preview) notes.push('No preview page can be made for this project; show the component on one of its pages to compare it.');
   return {
-    component, componentFile: out.componentFile, dialect, styling, files: out.files, assets, preview, rootSelector: `[data-pixelforge-node~="${root.id}"]`, safeArea: tree.safeArea,
+    component, componentFile: out.componentFile, dialect, styling, files: out.files, assets, preview, rootSelector: `[data-trueframe-node~="${root.id}"]`, safeArea: tree.safeArea,
     reused: [...reuse].map(([nodeId, r]) => ({ nodeId, component: r.name, file: r.file, props: r.props })), decisions: [...decisions, ...tree.decisions], notes: [...new Set([...notes, ...tree.notes])], behaviour,
   };
 }
@@ -294,13 +294,13 @@ function pageLanguage(text: string): { lang: string; dir: string } {
   if (/[\u0600-\u06ff]/.test(text)) return { lang: /[\u067e\u0686\u0698\u06af\u06cc\u06a9]/.test(text) ? 'fa' : 'ar', dir: 'rtl' };
   return { lang: 'en', dir: 'ltr' };
 }
-export const PREVIEW_DIR = 'pixelforge-preview';
+export const PREVIEW_DIR = 'trueframe-preview';
 /** A page with only the component on it, using the project's global styles and fonts. */
 function previewFor(profile: ProjectProfile, files: ProjectFiles, dialect: Dialect, name: string, file: string, typescript: boolean, l: { lang: string; dir: string }, c: Conventions, events: { name: string; prop: string; value: string | null }[] = []): Generated['preview'] {
   const framework = profile.framework?.name;
   if (dialect === 'html') return { files: [], path: `/${file}` };
   // The page notes what the component tells it, so that a check can see it.
-  const told = events.map((e) => ({ ...e, code: `(${e.value ? `${e.value}${typescript ? ': string' : ''}` : ''}) => { document.body.dataset.pixelforge = ${e.value ? `\`${e.name} \${${e.value}}\`` : `'${e.name}'`}; }` }));
+  const told = events.map((e) => ({ ...e, code: `(${e.value ? `${e.value}${typescript ? ': string' : ''}` : ''}) => { document.body.dataset.trueframe = ${e.value ? `\`${e.name} \${${e.value}}\`` : `'${e.name}'`}; }` }));
   const asProps = told.map((e) => ` ${e.prop}={${e.code}}`).join('');
   const asObject = told.map((e) => `${e.prop}: ${e.code}`).join(', ');
   const client = events.length ? `'use client';\n\n` : '';
@@ -344,7 +344,7 @@ function previewFor(profile: ProjectProfile, files: ProjectFiles, dialect: Diale
   return {
     path: `/${PREVIEW_DIR}/index.html`,
     files: [
-      { path: `${folder}/index.html`, content: `<!doctype html>\n<html lang="${l.lang}" dir="${l.dir}">\n<head>\n  <meta charset="utf-8">\n${links}  <title>PixelForge preview</title>\n</head>\n<body style="margin: 0; display: block">\n  <div id="preview"></div>\n  <script type="module" src="./${main}"></script>\n</body>\n</html>\n` },
+      { path: `${folder}/index.html`, content: `<!doctype html>\n<html lang="${l.lang}" dir="${l.dir}">\n<head>\n  <meta charset="utf-8">\n${links}  <title>Trueframe preview</title>\n</head>\n<body style="margin: 0; display: block">\n  <div id="preview"></div>\n  <script type="module" src="./${main}"></script>\n</body>\n</html>\n` },
       { path: `${folder}/${main}`, content: css.map((c) => `import '${c}';\n`).join('') + mount },
     ],
   };

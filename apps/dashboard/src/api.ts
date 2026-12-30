@@ -1,7 +1,8 @@
-import type { Change, Topic } from '@pixelforge/api';
-import type { Page as Paged } from '@pixelforge/shared-types';
+import type { Change, Topic } from '@trueframe/api';
+import type { Page as Paged } from '@trueframe/shared-types';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import { embedded } from './editor.ts';
 import { signal } from './overlay.tsx';
 
 export class ApiError extends Error {
@@ -18,7 +19,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   }).catch(() => {
-    throw new ApiError('offline', 'PixelForge is not answering', 'Is it still running?');
+    throw new ApiError('offline', 'Trueframe is not answering', 'Is it still running?');
   });
   const v = (await res.json().catch(() => ({}))) as { error?: { code: string; message: string; hint?: string } };
   if (!res.ok) throw new ApiError(v.error?.code ?? 'error', v.error?.message ?? `HTTP ${res.status}`, v.error?.hint);
@@ -48,15 +49,16 @@ export async function all<T>(
 }
 export const artifactUrl = (id: string) => `/api/artifact/${id}`;
 
-/** The link PixelForge prints holds a one-time key. It is exchanged for a cookie and removed from the address bar. */
+/** The link Trueframe prints holds a one-time key. It is exchanged for a cookie and removed from the address bar. */
 let signingIn: Promise<void> | undefined;
 /** Once per page: React's development build runs effects twice, and a second call would find the key gone and not wait. */
 export const signIn = (): Promise<void> => (signingIn ??= exchangeKey());
 async function exchangeKey(): Promise<void> {
-  const key = /^#key=([\w-]+)$/.exec(location.hash)?.[1];
+  // An editor adds its theme and the page to open.
+  const [, key, to = '/'] = /^#key=([\w-]+)(?:&theme=\w+)?(?:&to=(\/.*))?$/.exec(location.hash) ?? [];
   if (!key) return;
-  history.replaceState(null, '', '/#/');
-  await post('/api/login', { key });
+  history.replaceState(null, '', `/#${to}`);
+  await post('/api/login', { key, embedded });
   // On a busy machine the browser may send the next request before the new cookie takes effect.
   const end = Date.now() + 15_000;
   while (!(await get<{ signedIn: boolean }>('/api/session')).signedIn) {
@@ -64,7 +66,7 @@ async function exchangeKey(): Promise<void> {
       throw new ApiError(
         'not-signed-in',
         'The browser did not keep the sign-in',
-        'Allow cookies for this address, then open the link that PixelForge printed again.',
+        'Allow cookies for this address, then open the link that Trueframe printed again.',
       );
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -160,7 +162,7 @@ export interface RunEvent {
   message: string;
   data: Record<string, unknown>;
 }
-/** on: connected; off: no answer, trying again; out: PixelForge was started again and wants its new link. */
+/** on: connected; off: no answer, trying again; out: Trueframe was started again and wants its new link. */
 export const connection = signal<'on' | 'off' | 'out'>('on');
 type Listener = (e: RunEvent[]) => void;
 const listeners = new Set<Listener>();

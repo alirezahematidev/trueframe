@@ -1,17 +1,17 @@
 {
-  "name": "@pixelforge/cli",
+  "name": "@trueframe/cli",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "pixelforge": "./src/main.ts" },
+  "bin": { "trueframe": "./src/main.ts" },
   "dependencies": {
-    "@pixelforge/agent-workflows": "workspace:*",
-    "@pixelforge/api": "workspace:*",
-    "@pixelforge/browser-runner": "workspace:*",
-    "@pixelforge/core-client": "workspace:*",
-    "@pixelforge/mcp-server": "workspace:*",
-    "@pixelforge/platform": "workspace:*",
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/agent-workflows": "workspace:*",
+    "@trueframe/api": "workspace:*",
+    "@trueframe/browser-runner": "workspace:*",
+    "@trueframe/core-client": "workspace:*",
+    "@trueframe/mcp-server": "workspace:*",
+    "@trueframe/platform": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "playwright": "1.66.1"
   }
 }

@@ -1,5 +1,5 @@
-import type { GraphClient } from '@pixelforge/core-client';
-import type { DesignNode, Hotspot, Rect, Scene, SceneAction, ScenePart } from '@pixelforge/shared-types';
+import type { GraphClient } from '@trueframe/core-client';
+import type { DesignNode, Hotspot, Rect, Scene, SceneAction, ScenePart } from '@trueframe/shared-types';
 import { ownerOf, type FindLinked } from './behaviour.ts';
 import { loadNodes } from './tree.ts';
 

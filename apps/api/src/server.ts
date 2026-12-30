@@ -4,11 +4,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeRun } from '@pixelforge/agent-workflows';
-import { saveSnapshot } from '@pixelforge/figma-plugin-bridge';
-import { aboutDesign, aboutProject, aboutRun, play, CONFIG_FILE, DATA_FOLDER, connectAgents, connectClaude, createPlatform, deleteDesign, deleteProject, knownProjects, listAgents, MCP_ENTRY, reconnectAgents, rememberProject, type Platform } from '@pixelforge/platform';
-import { authorizeProject, fullPath, watchProject } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { describeRun } from '@trueframe/agent-workflows';
+import { saveSnapshot } from '@trueframe/figma-plugin-bridge';
+import { aboutDesign, aboutProject, aboutRun, play, CONFIG_FILE, DATA_FOLDER, connectAgents, connectClaude, createPlatform, deleteDesign, deleteProject, knownProjects, listAgents, MCP_ENTRY, reconnectAgents, rememberProject, type Platform } from '@trueframe/platform';
+import { authorizeProject, fullPath, watchProject } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
 import { z } from 'zod';
 import { isWide, listFolders } from './folders.ts';
 
@@ -16,6 +16,8 @@ export const DEFAULT_PORT = 4777;
 /** Beside the bundle when packaged, in the dashboard's own folder otherwise. */
 export const DASHBOARD = [new URL('./dashboard/', import.meta.url), new URL('../../dashboard/dist/', import.meta.url)].map((u) => fileURLToPath(u)).find((d) => existsSync(d)) ?? '';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+/** An editor shows the page inside its own window, whose parts have these addresses. No website can have one. */
+const EDITORS = 'vscode-webview: vscode-file:';
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_JSON = 2_000_000;
 const MAX_SNAPSHOT = 80_000_000;
@@ -32,7 +34,7 @@ export interface Api { url: string; /** Opens the dashboard signed in. Works unt
 const equal = (a: string | undefined, b: string) => { const [x, y] = [Buffer.from(a ?? ''), Buffer.from(b)]; return x.length === y.length && timingSafeEqual(x, y); };
 
 /** Serves the dashboard and what it needs, to this machine only. */
-export async function startApi(first: Platform, o: { port?: number; dist?: string } = {}): Promise<Api> {
+export async function startApi(first: Platform, o: { port?: number; dist?: string; /** Whether an editor may show the dashboard in a panel. */ embed?: boolean } = {}): Promise<Api> {
   /** Everything of the project that is open: its settings, its data and the tools that work on them. */
   let now = first;
   /** What this was started with, until its data is deleted. */
@@ -48,11 +50,11 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
   const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers }).end(JSON.stringify(body));
   const read = async (req: IncomingMessage, limit: number): Promise<unknown> => {
-    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new PixelForgeError('bad_request', 'Send application/json');
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new TrueframeError('bad_request', 'Send application/json');
     const parts: Buffer[] = [];
     let size = 0;
-    for await (const d of req as AsyncIterable<Buffer>) { size += d.length; if (size > limit) throw new PixelForgeError('too_large', `More than ${limit} bytes`); parts.push(d); }
-    try { return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown; } catch { throw new PixelForgeError('bad_request', 'That is not valid JSON'); }
+    for await (const d of req as AsyncIterable<Buffer>) { size += d.length; if (size > limit) throw new TrueframeError('too_large', `More than ${limit} bytes`); parts.push(d); }
+    try { return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown; } catch { throw new TrueframeError('bad_request', 'That is not valid JSON'); }
   };
   const settings = () => ({
     settings: config.settings, effective: { permissions: [...config.permissions], projectRoots: config.projectRoots, allowedHosts: config.allowedHosts, figmaDesktopUrl: config.desktopUrl ?? 'off' }, fixed: config.fixed, asks: config.asks, root: config.root, file: config.file, home: config.home, dataDir: config.dataDir,
@@ -94,7 +96,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
   async function removeProject(root: string, data: boolean) {
     const { home } = config;
     const known = [...new Set([now, ...left, ...(start ? [start] : [])])].filter((p) => p.config.root === root);
-    if (data && (known.some((p) => p.busy()) || aboutProject(root, home).running)) throw new PixelForgeError('project_busy', 'Something is still running in this project', 'Stop its workflows first, then delete it.');
+    if (data && (known.some((p) => p.busy()) || aboutProject(root, home).running)) throw new TrueframeError('project_busy', 'Something is still running in this project', 'Stop its workflows first, then delete it.');
     if (now.config.root === root) turnTo(createPlatform(config.forNone()));
     if (data) for (const p of known) {
       left.delete(p);
@@ -110,10 +112,10 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
   }
   /** Pointing at a folder in the dashboard is a person's decision to work in it. No tool of an agent leads here. */
   async function choose(path: string) {
-    if (!path.trim()) throw new PixelForgeError('bad_path', 'Choose a folder');
-    // Where PixelForge was started with fixed folders, only those can be chosen.
+    if (!path.trim()) throw new TrueframeError('bad_path', 'Choose a folder');
+    // Where Trueframe was started with fixed folders, only those can be chosen.
     const root = authorizeProject(path, config.fixed['projectRoots'] === 'environment' ? config.projectRoots : [fullPath(path)]);
-    if (isWide(root)) throw new PixelForgeError('bad_path', `${root} holds nearly everything on this computer`, 'Choose the folder of your project.');
+    if (isWide(root)) throw new TrueframeError('bad_path', `${root} holds nearly everything on this computer`, 'Choose the folder of your project.');
     if (root !== config.root) {
       turnTo([...(start ? [start] : []), ...left].find((p) => p.config.root === root) ?? createPlatform(config.forProject(root)));
       await open();
@@ -145,11 +147,11 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     }; }],
     ['POST', /^\/api\/tool\/([a-z_]+)$/, async (m, req) => {
       const t = tools.get(m[1]!);
-      if (!t) throw new PixelForgeError('tool_not_found', `No tool ${m[1]}`);
+      if (!t) throw new TrueframeError('tool_not_found', `No tool ${m[1]}`);
       const r = await t.run(await read(req, MAX_JSON), { whole: true });
       const text = r.content[0]?.type === 'text' ? r.content[0].text : '{}';
       const value = JSON.parse(text) as { error?: { code: string; message: string; hint?: string } };
-      if (r.isError && value.error) throw new PixelForgeError(value.error.code, value.error.message, value.error.hint);
+      if (r.isError && value.error) throw new TrueframeError(value.error.code, value.error.message, value.error.hint);
       return value;
     }],
     ['POST', /^\/api\/project$/, async (_, req) => choose(z.strictObject({ path: z.string().max(4000) }).parse(await read(req, 10_000)).path)],
@@ -159,7 +161,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
       if (run) return aboutRun({ store }, run, describeRun(store, run, { brief: true }));
       if (design) return aboutDesign({ store }, design);
       if (root) return { ...aboutProject(root, config.home), open: root === config.root };
-      throw new PixelForgeError('bad_request', 'Say what: run, design or project');
+      throw new TrueframeError('bad_request', 'Say what: run, design or project');
     }],
     ['POST', /^\/api\/remove$/, async (_, req) => {
       const a = z.union([z.strictObject({ run: z.string().max(100) }), z.strictObject({ design: z.string().max(2000), work: z.boolean() }), z.strictObject({ project: z.string().max(4000), data: z.boolean() })]).parse(await read(req, 10_000));
@@ -172,7 +174,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     ['GET', /^\/api\/run\/([\w-]+)$/, (m) => { const d = describeRun(store, m[1]!); return { ...d, pictures: pictures(d.reportId), fixes: [...now.fixes.list(`run:${d.runId}`), ...(d.reportId ? now.fixes.list(`report:${d.reportId}`) : [])].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)), fixOf: now.fixes.of(d.runId), fixer: now.fixes.agent, events: store.listEvents({ runId: m[1]!, limit: 2000 }) }; }],
     ['GET', /^\/api\/report\/([\w-]+)$/, (m) => {
       const a = store.getArtifact(m[1]!);
-      if (a.kind !== 'report') throw new PixelForgeError('not_a_report', `${a.id} is a ${a.kind}`);
+      if (a.kind !== 'report') throw new TrueframeError('not_a_report', `${a.id} is a ${a.kind}`);
       return { reportId: a.id, sessionId: a.sessionId, fixes: now.fixes.list(`report:${a.id}`), fixer: now.fixes.agent, ...(JSON.parse(readFileSync(a.path, 'utf8')) as object), iterations: a.sessionId ? store.listIterations(a.sessionId).map(({ summary: { regions: _, ...summary }, ...i }) => ({ ...i, summary })) : [] };
     }],
     ['POST', /^\/api\/approval\/([\w-]+)$/, async (m, req) => store.decideApproval(m[1]!, z.strictObject({ decision: z.enum(['approved', 'rejected']) }).parse(await read(req, 1000)).decision, 'dashboard')],
@@ -194,9 +196,9 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
       const secret = z.string().trim().min(8).max(1000).regex(/^[\x21-\x7e]+$/, 'must be a single line without spaces').nullable().optional();
       const c = z.strictObject({ figmaToken: secret, figmaTokenType: z.enum(['pat', 'oauth']).optional(), anthropicApiKey: secret }).safeParse(await read(req, 10_000));
       // The message must not repeat what was typed.
-      if (!c.success) throw new PixelForgeError('bad_settings', `Not saved: ${c.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+      if (!c.success) throw new TrueframeError('bad_settings', `Not saved: ${c.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
       const fixed = Object.keys(c.data).filter((k) => k in config.fixed);
-      if (fixed.length) throw new PixelForgeError('setting_locked', `${fixed.join(', ')} is set by an environment variable`);
+      if (fixed.length) throw new TrueframeError('setting_locked', `${fixed.join(', ')} is set by an environment variable`);
       config.setCredentials(c.data);
       return settings();
     }],
@@ -204,7 +206,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     ['POST', /^\/api\/agents\/reconnect$/, async (_, req) => { const { id } = z.strictObject({ id: z.string().max(100).optional() }).parse(await read(req, 1000)); return { asked: reconnectAgents(config, id).length }; }],
     ['POST', /^\/api\/agents\/connect$/, async (_, req) => {
       await read(req, 1000);
-      if (!config.root) throw new PixelForgeError('no_app', 'No project is open', 'Choose your project first.');
+      if (!config.root) throw new TrueframeError('no_app', 'No project is open', 'Choose your project first.');
       return connectClaude(config.root, { write: true });
     }],
     ['GET', /^\/api\/bridge$/, () => ({ key: config.bridgeKey, address: `http://localhost:${hosts[0]!.split(':')[1]}`, snapshots: store.recentArtifacts('plugin-snapshot', 10).map((a) => ({ id: a.id, createdAt: a.createdAt, ...a.meta })) })],
@@ -214,13 +216,13 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     if (req.method === 'POST' && url.pathname === '/api/login') {
-      const { key: given } = z.object({ key: z.string() }).parse(await read(req, 1000));
+      const { key: given, embedded } = z.object({ key: z.string(), embedded: z.boolean().default(false) }).parse(await read(req, 1000));
       if (!equal(given, key)) return json(res, 401, { error: { code: 'unauthorized', message: 'This link is from an earlier start. Use the newest one.' } });
-      return json(res, 200, { ok: true }, { 'set-cookie': `pixelforge=${cookie}; HttpOnly; SameSite=Strict; Path=/api` });
+      return json(res, 200, { ok: true }, { 'set-cookie': `trueframe=${cookie}; HttpOnly; ${o.embed && embedded ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Strict'}; Path=/api` });
     }
-    const signedIn = equal(/(?:^|;\s*)pixelforge=([^;]+)/.exec(req.headers.cookie ?? '')?.[1], cookie);
+    const signedIn = equal(/(?:^|;\s*)trueframe=([^;]+)/.exec(req.headers.cookie ?? '')?.[1], cookie);
     if (req.method === 'GET' && url.pathname === '/api/session') return json(res, 200, { signedIn });
-    if (!signedIn) return json(res, 401, { error: { code: 'unauthorized', message: 'Open the dashboard with the link PixelForge printed.' } });
+    if (!signedIn) return json(res, 401, { error: { code: 'unauthorized', message: 'Open the dashboard with the link Trueframe printed.' } });
 
     if (req.method === 'GET' && url.pathname === '/api/events') return stream(req, res, url);
     const art = /^\/api\/artifact\/([\w-]+)$/.exec(url.pathname);
@@ -292,12 +294,12 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST', 'access-control-allow-private-network': 'true' };
     if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
     if (req.method !== 'POST') return json(res, 405, { error: { code: 'bad_request', message: 'Use POST' } }, cors);
-    if (!equal(req.headers.authorization, `Bearer ${config.bridgeKey}`)) return json(res, 401, { error: { code: 'unauthorized', message: 'Wrong key. Copy it again from the PixelForge settings.' } }, cors);
+    if (!equal(req.headers.authorization, `Bearer ${config.bridgeKey}`)) return json(res, 401, { error: { code: 'unauthorized', message: 'Wrong key. Copy it again from the Trueframe settings.' } }, cors);
     try {
       const { artifact, snapshot } = saveSnapshot(store, await read(req, MAX_SNAPSHOT));
       return json(res, 200, { saved: artifact.id, node: snapshot.node.document.name, variables: snapshot.variables.length }, cors);
     } catch (e) {
-      if (!(e instanceof PixelForgeError)) throw e;
+      if (!(e instanceof TrueframeError)) throw e;
       return json(res, 400, { error: { code: e.code, message: e.message } }, cors);
     }
   }
@@ -307,7 +309,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     const root = realpathSync(dist);
     const full = path === '/' ? join(root, 'index.html') : join(root, path);
     if (!existsSync(full) || !realpathSync(full).startsWith(root + sep) || !statSync(full).isFile()) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream', 'content-security-policy': PAGE_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-store' });
+    res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream', 'content-security-policy': o.embed ? PAGE_CSP.replace("frame-ancestors 'none'", `frame-ancestors ${EDITORS}`) : PAGE_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-store' });
     return createReadStream(full).pipe(res);
   }
 
@@ -319,22 +321,25 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
       if (url.pathname === '/bridge/snapshot') { await bridge(req, res); return; }
       const { origin } = req.headers;
       if (origin && !hosts.some((h) => origin === `http://${h}`)) { json(res, 403, { error: { code: 'forbidden', message: 'Requests from other sites are refused' } }); return; }
+      // The cookie of a panel in an editor would go along with what another site asks for.
+      const site = req.headers['sec-fetch-site'];
+      if (url.pathname.startsWith('/api/') && site && site !== 'same-origin' && site !== 'none') { json(res, 403, { error: { code: 'forbidden', message: 'Requests from other sites are refused' } }); return; }
       if (url.pathname.startsWith('/api/')) await api(req, res, url); else if (req.method === 'GET') page(res, decodeURIComponent(url.pathname)); else res.writeHead(405).end();
     })().catch((e: unknown) => {
       if (res.headersSent) { res.destroy(); return; }
       if (e instanceof z.ZodError) { json(res, 400, { error: { code: 'bad_request', message: z.prettifyError(e) } }); return; }
-      const known = e instanceof PixelForgeError;
+      const known = e instanceof TrueframeError;
       if (!known) console.error(e);
-      json(res, known ? 400 : 500, { error: known ? { code: e.code, message: e.message, hint: e.hint } : { code: 'internal', message: 'Something went wrong; see the PixelForge log' } });
+      json(res, known ? 400 : 500, { error: known ? { code: e.code, message: e.message, hint: e.hint } : { code: 'internal', message: 'Something went wrong; see the Trueframe log' } });
     });
   });
   const listen = (port: number) => new Promise<void>((ok, bad) => {
-    server.once('error', (e: NodeJS.ErrnoException) => bad(e.code === 'EADDRINUSE' ? new PixelForgeError('port_in_use', `Port ${port} is in use`, 'PixelForge may already be running there. Otherwise choose another with --port or in pixelforge.config.json.') : e));
+    server.once('error', (e: NodeJS.ErrnoException) => bad(e.code === 'EADDRINUSE' ? new TrueframeError('port_in_use', `Port ${port} is in use`, 'Trueframe may already be running there. Otherwise choose another with --port or in trueframe.config.json.') : e));
     server.listen(port, '127.0.0.1', () => { server.removeAllListeners('error'); ok(); });
   });
   // A port someone chose is that one or none. Otherwise a second app's dashboard takes the next.
   if (o.port !== undefined) await listen(o.port);
-  else for (let port = DEFAULT_PORT; ; port++) try { await listen(port); break; } catch (e) { if (!(e instanceof PixelForgeError) || port >= DEFAULT_PORT + 20) throw e; }
+  else for (let port = DEFAULT_PORT; ; port++) try { await listen(port); break; } catch (e) { if (!(e instanceof TrueframeError) || port >= DEFAULT_PORT + 20) throw e; }
   const { port } = server.address() as AddressInfo;
   hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const url = `http://127.0.0.1:${port}`;

@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 
 // Loaded by the small process that keeps an agent connected, so it must stay light.
 
-/** One agent that has PixelForge open as its MCP server. */
+/** One agent that has Trueframe open as its MCP server. */
 export interface Agent {
   id: string; pid: number; cwd: string; root: string | null; dataDir: string; version: string;
   /** As the agent names itself. */
   client: string | null; startedAt: string; connectedAt: string | null;
   state: 'starting' | 'ready' | /** Asked to reconnect, once its work is done. */ 'finishing' | 'failed';
   error: string | null;
+  /** The latest piece of work on a design that it began. An editor opens the dashboard there. */
+  work: { run: string; root: string | null; at: string } | null;
 }
 const folder = (home: string) => join(home, 'agents');
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -24,7 +26,7 @@ export class AgentSeat {
   constructor(home: string, about: Pick<Agent, 'cwd' | 'root' | 'dataDir' | 'version'>) {
     this.#dir = folder(home);
     mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
-    this.#value = { ...about, id: randomUUID(), pid: process.pid, client: null, startedAt: new Date().toISOString(), connectedAt: null, state: 'starting', error: null };
+    this.#value = { ...about, id: randomUUID(), pid: process.pid, client: null, startedAt: new Date().toISOString(), connectedAt: null, state: 'starting', error: null, work: null };
     this.set({});
   }
   get id(): string { return this.#value.id; }
@@ -61,28 +63,28 @@ export function listAgents(c: { home: string; root: string | null; dataDir: stri
   // One started above the app has not heard yet that this is the app someone chose.
   return all.filter((a) => a.dataDir === c.dataDir || (c.root !== null && (inside(a.cwd, c.root) || (a.root === null && inside(c.root, a.cwd))))).sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
 }
-/** Asks agents to start PixelForge anew without losing their connection. They do so once nothing is running in them. */
-export function reconnectAgents(c: { home: string; root: string | null; dataDir: string }, id?: string): Agent[] {
-  const agents = listAgents(c).filter((a) => id === undefined || a.id === id);
-  if (id !== undefined && !agents.length) throw new PixelForgeError('agent_not_found', 'That agent is no longer connected');
+/** Asks agents to start Trueframe anew without losing their connection. They do so once nothing is running in them. */
+export function reconnectAgents(c: { home: string; root: string | null; dataDir: string }, id?: string, o: { /** Only those that keep their data elsewhere. */ strayed?: boolean } = {}): Agent[] {
+  const agents = listAgents(c).filter((a) => (id === undefined || a.id === id) && !(o.strayed && a.dataDir === c.dataDir));
+  if (id !== undefined && !agents.length) throw new TrueframeError('agent_not_found', 'That agent is no longer connected');
   for (const a of agents) writeFileSync(join(folder(c.home), `${a.id}.reconnect`), '', { mode: 0o600 });
   return agents;
 }
 
-const NAME = 'pixelforge';
+const NAME = 'trueframe';
 /** `--no`: if it is not installed, npx must not fetch whatever has this name. */
-export const MCP_ENTRY = { type: 'stdio', command: 'npx', args: ['--no', '--', 'pixelforge', 'mcp'] };
+export const MCP_ENTRY = { type: 'stdio', command: 'npx', args: ['--no', '--', 'trueframe', 'mcp'] };
 export interface Connection {
-  /** `added` now, `present` before, `available`: could be added, `not-installed`: this app does not have PixelForge as a package, `unreadable`: the file must be corrected by hand. */
+  /** `added` now, `present` before, `available`: could be added, `not-installed`: this app does not have Trueframe as a package, `unreadable`: the file must be corrected by hand. */
   state: 'added' | 'present' | 'available' | 'not-installed' | 'unreadable';
-  /** The file that names PixelForge, or would. */
+  /** The file that names Trueframe, or would. */
   file: string;
 }
 type Json = Record<string, unknown>;
 const isJson = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (v: unknown) => isJson(v) && isJson(v['mcpServers']) && NAME in v['mcpServers'];
 
-/** Whether Claude Code knows PixelForge in this app. With `write`, it is added to the app's `.mcp.json`; other entries stay as they are. */
+/** Whether Claude Code knows Trueframe in this app. With `write`, it is added to the app's `.mcp.json`; other entries stay as they are. */
 export function connectClaude(root: string, o: { write: boolean; env?: NodeJS.ProcessEnv }): Connection {
   const { env = process.env } = o;
   const file = join(root, '.mcp.json');

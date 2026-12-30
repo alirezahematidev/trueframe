@@ -26,7 +26,7 @@ afterAll(async () => { await figma.close(); dir.remove(); });
 
 /** A dashboard of its own, signed in. */
 async function start(root: string, permissions = 'write,run') {
-  const p = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: 'secret', PIXELFORGE_PERMISSIONS: permissions }, root, { root }));
+  const p = createPlatform(loadConfig({ TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: 'secret', TRUEFRAME_PERMISSIONS: permissions }, root, { root }));
   const api: Api = await startApi(p, { port: 0, dist: join(dir.path, 'none') });
   const login = await fetch(`${api.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: new URL(api.loginUrl).hash.replace('#key=', '') }) });
   const headers = { 'content-type': 'application/json', cookie: login.headers.get('set-cookie')!.split(';')[0]! };
@@ -148,11 +148,11 @@ test('one that works is stopped first, and what it put in the project for the co
   const { store } = p;
   const s = store.createSession({});
   const dead = store.createRun(s.id, { project: root, design: LINK });
-  const preview = applyChanges(store, root, [{ path: 'pixelforge-preview/index.html', content: 'x' }], s.id);
-  writeFileSync(join(root, 'card.html'), '<p data-pixelforge-node="1:1">Hi</p>');
+  const preview = applyChanges(store, root, [{ path: 'trueframe-preview/index.html', content: 'x' }], s.id);
+  writeFileSync(join(root, 'card.html'), '<p data-trueframe-node="1:1">Hi</p>');
   store.updateRun(dead.id, { status: 'waiting', state: { previewCheckpoint: preview.checkpoint, generated: { files: ['card.html'], assets: [] } } });
   expect((await call('/api/remove', { run: dead.id })).status).toBe(200);
-  expect([existsSync(join(root, 'pixelforge-preview')), readFileSync(join(root, 'card.html'), 'utf8')]).toEqual([false, '<p>Hi</p>']);
+  expect([existsSync(join(root, 'trueframe-preview')), readFileSync(join(root, 'card.html'), 'utf8')]).toEqual([false, '<p>Hi</p>']);
   await close();
 }, 60_000);
 
@@ -173,11 +173,11 @@ test('an agent deletes nothing unless that was allowed, and never a project', as
 
 test('a project leaves the list, or goes with its data; its own files are never touched', async () => {
   const [a, b] = [project('alpha'), project('beta')];
-  writeFileSync(join(a, 'pixelforge.config.json'), '{}');
+  writeFileSync(join(a, 'trueframe.config.json'), '{}');
   const { p, call, close } = await start(a);
   expect((await call('/api/project', { path: b })).status).toBe(200);
   expect((await call('/api/project', { path: a })).status).toBe(200);
-  const data = join(a, '.pixelforge');
+  const data = join(a, '.trueframe');
   p.store.setMapping(a, 'k', { component: 'X' });
   p.store.approveBaseline(p.store.proposeBaseline({ name: 'home', environment: 'e', artifactId: p.store.addArtifact({ data: Buffer.from('x'), mime: 'image/png', kind: 'screenshot' }).id }).id);
   writeFileSync(join(data, 'notes.txt'), 'mine');
@@ -188,7 +188,7 @@ test('a project leaves the list, or goes with its data; its own files are never 
   // The other one only leaves the list. Its data stays.
   expect((await call('/api/remove', { project: b, data: false })).body).toMatchObject({ project: { root: a } });
   expect(await list()).toEqual([a]);
-  expect(existsSync(join(b, '.pixelforge/pixelforge.db'))).toBe(true);
+  expect(existsSync(join(b, '.trueframe/trueframe.db'))).toBe(true);
   expect((await call('/api/project', { path: b })).status).toBe(200);
   expect((await call('/api/project', { path: a })).status).toBe(200);
 
@@ -205,7 +205,7 @@ test('a project leaves the list, or goes with its data; its own files are never 
   expect(seat.asked()).toBe(true);
   seat.close();
   expect(readdirSync(data)).toEqual(['notes.txt']);
-  expect(readdirSync(a).sort()).toEqual(['.pixelforge', 'fonts', 'index.html', 'pixelforge.config.json', 'site.css']);
+  expect(readdirSync(a).sort()).toEqual(['.trueframe', 'fonts', 'index.html', 'site.css', 'trueframe.config.json']);
   expect(Object.values(JSON.parse(readFileSync(join(home, 'trust.json'), 'utf8')) as Record<string, { root: string }>).some((t) => t.root === a)).toBe(false);
   expect(knownProjects(home).map((x) => x.root)).not.toContain(a);
   expect((await call('/api/overview')).body).toMatchObject({ project: null });

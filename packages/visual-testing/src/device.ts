@@ -1,4 +1,4 @@
-import { DEVICE_PARTS, type Device, type DesignNode, type IgnoredArea, type Rect } from '@pixelforge/shared-types';
+import { DEVICE_PARTS, type Device, type DesignNode, type IgnoredArea, type Rect } from '@trueframe/shared-types';
 import type { MappedNode } from './mapping.ts';
 
 const scaled = (r: Rect, k: number): Rect => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k });

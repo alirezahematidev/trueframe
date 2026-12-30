@@ -1,4 +1,4 @@
-import type { ImageReport } from '@pixelforge/shared-types';
+import type { ImageReport } from '@trueframe/shared-types';
 import type { Classification, Finding } from './classify.ts';
 
 /** Limits for passing. Each one is judged by itself; there is no combined score. */

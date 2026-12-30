@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { askEditor, embedded } from './editor.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Popover, toast } from './overlay.tsx';
 
@@ -73,7 +74,8 @@ export const LinkButton = ({
 
 export async function copy(text: string, what: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(text);
+    if (embedded) askEditor({ copy: text });
+    else await navigator.clipboard.writeText(text);
     toast(`${what} copied`);
   } catch {
     toast('The browser did not allow copying', 'bad');
@@ -358,7 +360,7 @@ export function Disclosure({
 export type Lock = 'environment' | 'file' | undefined;
 export const FIXED_BY = {
   environment: 'Set by an environment variable, so it cannot be changed here.',
-  file: 'Set in pixelforge.config.json, so it is changed there.',
+  file: 'Set in trueframe.config.json, so it is changed there.',
 };
 export interface FieldProps {
   label: string;

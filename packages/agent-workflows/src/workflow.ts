@@ -1,13 +1,13 @@
 import { existsSync, readFileSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GraphClient } from '@pixelforge/core-client';
-import { designTree, expectedBehaviour, generate, PREVIEW_DIR, withoutMarkers, type AssetNeed, type DesignContext, type Generated, type Styling } from '@pixelforge/code-generator';
-import type { Design, DesignSource } from '@pixelforge/design-source';
-import { asLinks, findComponents, findTokens, inspectProject, ProjectFiles, tailwindTheme } from '@pixelforge/project-analyzer';
-import { parseFigmaUrl } from '@pixelforge/figma-rest';
-import { PixelForgeError, type BehaviourCheck } from '@pixelforge/shared-types';
-import type { Deleted, Run, RunStatus, Store } from '@pixelforge/storage';
-import type { Criteria, ImageRule, IterationSummary, VisualTester } from '@pixelforge/visual-testing';
+import type { GraphClient } from '@trueframe/core-client';
+import { designTree, expectedBehaviour, generate, PREVIEW_DIR, withoutMarkers, type AssetNeed, type DesignContext, type Generated, type Styling } from '@trueframe/code-generator';
+import type { Design, DesignSource } from '@trueframe/design-source';
+import { asLinks, findComponents, findTokens, inspectProject, ProjectFiles, tailwindTheme } from '@trueframe/project-analyzer';
+import { parseFigmaUrl } from '@trueframe/figma-rest';
+import { TrueframeError, type BehaviourCheck } from '@trueframe/shared-types';
+import type { Deleted, Run, RunStatus, Store } from '@trueframe/storage';
+import type { Criteria, ImageRule, IterationSummary, VisualTester } from '@trueframe/visual-testing';
 import { agentView, alive, asCheck, inWords, wholeCheck, type AgentCheck } from './agent-work.ts';
 import { describeDesign, type Brief } from './brief.ts';
 import { checkLink } from './link-check.ts';
@@ -40,17 +40,17 @@ export interface WorkflowInput {
   rootSelector?: string | undefined;
   browser?: 'chromium' | 'firefox' | 'webkit' | undefined;
   colorScheme?: 'light' | 'dark' | undefined;
-  /** What to open a page as that is not PixelForge's own. */
+  /** What to open a page as that is not Trueframe's own. */
   device?: 'phone' | 'desktop' | undefined;
   script?: string | undefined;
   scale?: number | undefined;
   maxIterations?: number | undefined;
   criteria?: Partial<Criteria> | undefined;
-  /** By default a page that PixelForge wrote must show the design's own pictures, and one that exists may show others. */
+  /** By default a page that Trueframe wrote must show the design's own pictures, and one that exists may show others. */
   images?: ImageRule | undefined;
   /** Keep the temporary page after the run. */
   keepPreview?: boolean | undefined;
-  /** Keep the `data-pixelforge-node` attributes, which tie elements to the design. Without them the finished code has no trace of PixelForge. */
+  /** Keep the `data-trueframe-node` attributes, which tie elements to the design. Without them the finished code has no trace of Trueframe. */
   keepMarkers?: boolean | undefined;
   /** Let a configured model propose edits for what cannot be fixed by rule. */
   useModel?: boolean | undefined;
@@ -127,7 +127,7 @@ export class Workflows {
 
   start(input: WorkflowInput): Run {
     const root = this.#d.authorize(input.project);
-    if (input.mode === 'existing' && !input.url) throw new PixelForgeError('url_required', 'Correcting an existing page needs its url');
+    if (input.mode === 'existing' && !input.url) throw new TrueframeError('url_required', 'Correcting an existing page needs its url');
     this.#ensureFree(root);
     const session = this.#d.store.createSession({ goal: 'Implement and verify a design', design: input.design, project: root });
     const run = this.#d.store.createRun(session.id, { ...input, project: root });
@@ -139,13 +139,13 @@ export class Workflows {
     const { store } = this.#d;
     let run = this.#own(id);
     if (this.#active.has(id)) return run;
-    if (run.status === 'completed') throw new PixelForgeError('run_finished', `${id} is already complete`);
+    if (run.status === 'completed') throw new TrueframeError('run_finished', `${id} is already complete`);
     if (run.status === 'running') {
-      if (alive((run.state as State).owner)) throw new PixelForgeError('run_active', `${id} is running in another process`);
+      if (alive((run.state as State).owner)) throw new TrueframeError('run_active', `${id} is running in another process`);
       run = store.updateRun(id, { status: 'failed', error: 'interrupted' });
     }
     this.#ensureFree(this.#d.authorize(String(run.input['project'])));
-    if (!store.claimRun(id, ['failed', 'waiting', 'cancelled'])) throw new PixelForgeError('run_active', `${id} was just resumed elsewhere`);
+    if (!store.claimRun(id, ['failed', 'waiting', 'cancelled'])) throw new TrueframeError('run_active', `${id} was just resumed elsewhere`);
     this.#launch(id);
     return store.getRun(id);
   }
@@ -160,7 +160,7 @@ export class Workflows {
   /** An agent leads its own work. It is only followed here. */
   #own(id: string): Run {
     const run = this.#d.store.getRun(id);
-    if (run.input['mode'] === 'agent') throw new PixelForgeError('agent_work', 'An agent does this work, so only the agent can stop it or go on with it', 'Tell the agent.');
+    if (run.input['mode'] === 'agent') throw new TrueframeError('agent_work', 'An agent does this work, so only the agent can stop it or go on with it', 'Tell the agent.');
     return run;
   }
   isActive(run: Run): boolean { return run.input['mode'] !== 'agent' && run.status === 'running' && (this.#active.has(run.id) || alive((run.state as State).owner)); }
@@ -170,7 +170,7 @@ export class Workflows {
     if (this.isActive(store.getRun(id))) {
       store.requestCancel(id);
       for (const end = Date.now() + stopWithinMs; this.isActive(store.getRun(id)); await new Promise((r) => setTimeout(r, 100))) {
-        if (Date.now() > end) throw new PixelForgeError('run_active', 'The workflow has not stopped yet', 'It stops at its next safe point. Delete it then.');
+        if (Date.now() > end) throw new TrueframeError('run_active', 'The workflow has not stopped yet', 'It stops at its next safe point. Delete it then.');
       }
       await this.#active.get(id);
     }
@@ -190,7 +190,7 @@ export class Workflows {
   /** Two runs editing one project would undo each other's changes. */
   #ensureFree(root: string): void {
     const other = this.#d.store.listRuns(200).find((r) => r.status === 'running' && r.input['mode'] !== 'agent' && r.input['project'] === root && alive((r.state as State).owner));
-    if (other) throw new PixelForgeError('project_busy', `${other.id} is already working on this project`, 'Wait for it, or cancel it.');
+    if (other) throw new TrueframeError('project_busy', `${other.id} is already working on this project`, 'Wait for it, or cancel it.');
   }
   #removePreview(id: string): void {
     const { store } = this.#d;
@@ -236,7 +236,7 @@ export class Workflows {
       const { checkpoint } = applyChanges(store, root, files.map((f) => ({ ...f, expectedSha256: fileSha(root, f.path) })), sessionId);
       store.updateRun(id, { state: { ...store.getRun(id).state, tidied: checkpoint } });
       store.addEvent({ runId: id, stage, kind: 'file', message: 'Took the names for the comparison out of the code', data: { files: files.map((f) => f.path), checkpoint } });
-    } catch (e) { store.addEvent({ runId: id, stage, kind: 'warning', message: `The data-pixelforge-node attributes are still in the code: ${(e as Error).message}`, data: {} }); }
+    } catch (e) { store.addEvent({ runId: id, stage, kind: 'warning', message: `The data-trueframe-node attributes are still in the code: ${(e as Error).message}`, data: {} }); }
   }
   #launch(id: string): void {
     this.#d.store.updateRun(id, { state: { ...this.#d.store.getRun(id).state, owner: process.pid } });
@@ -262,7 +262,7 @@ export class Workflows {
     const retry = async <T>(what: string, f: () => Promise<T>): Promise<T> => {
       for (let i = 1; ; i++) {
         try { return await f(); } catch (e) {
-          if (i >= 3 || !(e instanceof PixelForgeError) || !TRANSIENT.has(e.code) || stopRequested()) throw e;
+          if (i >= 3 || !(e instanceof TrueframeError) || !TRANSIENT.has(e.code) || stopRequested()) throw e;
           log('warning', `${what} failed (${e.message}); trying again`, { attempt: i });
           await new Promise((r) => setTimeout(r, 500 * 2 ** i));
         }
@@ -291,7 +291,7 @@ export class Workflows {
       for (const r of store.listRuns(200)) if (r.id !== id && r.input['project'] === root && r.input['keepPreview'] !== true) this.#removePreview(r.id);
       const p = (() => {
         try { return applyChanges(store, root, files, session); } catch (e) {
-          if (e instanceof PixelForgeError && e.code === 'file_exists') throw new PixelForgeError(e.code, e.message, `It is a temporary page from an earlier run. Delete the ${PREVIEW_DIR} folder if you do not need it, then resume.`);
+          if (e instanceof TrueframeError && e.code === 'file_exists') throw new TrueframeError(e.code, e.message, `It is a temporary page from an earlier run. Delete the ${PREVIEW_DIR} folder if you do not need it, then resume.`);
           throw e;
         }
       })();
@@ -310,7 +310,7 @@ export class Workflows {
       if (todo('extract')) enter('extract');
       const design = await retry('Reading the design', () => (state.designId ? this.#d.open(state.designId) : this.#d.open(input.design)));
       const asked = state.nodeId ?? input.nodeId ?? design.nodeId;
-      if (!asked) throw new PixelForgeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link, or pass a nodeId.');
+      if (!asked) throw new TrueframeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link, or pass a nodeId.');
       // A page is compared with a screen. Anything else is looked for on it, piece by piece.
       if (input.mode === 'existing' && !input.whole) {
         const g = await designs.graph(design.id);
@@ -320,7 +320,7 @@ export class Workflows {
           log('decision', `"${brief.name}" is ${KINDS[brief.kind]}, not a screen: ${brief.why}. So ${one ? 'it is looked for on the page, and compared with the element that shows it' : 'what it shows is looked for on the page, and each state is compared with the element that shows it'}`, { kind: brief.kind });
           log('tool', `Page: ${input.url}`);
           const r = await retry('Comparing', () => checkLink(tester, { designId: design.id, brief, url: input.url!, about: input.about, selector: input.rootSelector, device: input.device, images: input.images, unlessAlone: one, browser: { browser: input.browser, colorScheme: input.colorScheme, allowedHosts: this.#d.allowedHosts } })).catch((e: unknown) => {
-            if (e instanceof PixelForgeError && e.code === 'page_shows_only_this') return null;
+            if (e instanceof TrueframeError && e.code === 'page_shows_only_this') return null;
             throw e;
           });
           if (r) {
@@ -336,7 +336,7 @@ export class Workflows {
             save({ parts });
             enter('validate');
             if (parts.about) log(parts.about.words.length ? 'decision' : 'warning', parts.about.words.length ? `"${parts.about.words.join('", "')}" in your description chose ${parts.about.kept} of ${parts.about.of} states` : 'Nothing in the design is called as in your description, so every state was looked for');
-            if (!parts.checks.length) throw new PixelForgeError('component_not_on_page', `Nothing on ${input.url} looks like what "${brief.name}" shows`, 'It may need another address, a state that the page has to be brought into first, or another device.');
+            if (!parts.checks.length) throw new TrueframeError('component_not_on_page', `Nothing on ${input.url} looks like what "${brief.name}" shows`, 'It may need another address, a state that the page has to be brought into first, or another device.');
             log('tool', `Opened as a ${r.window.openedAs}, ${r.window.width} px wide. ${parts.by === 'looks' ? 'The elements were found by what the component is made of' : 'The elements were found by the selector'}`, r.window.assumed ? { assumed: r.window.assumed } : undefined);
             for (const c of parts.checks) log('tool', `Compared "${c.label}" with ${c.element}: ${c.result === 'matches' ? 'everything that was compared agrees' : c.result === 'differs' ? `${c.open.length + c.more} ${c.open.length + c.more === 1 ? 'difference' : 'differences'}` : 'no certain difference, but something to look at'} (${c.passed} of ${c.of} checks passed)`, c.open.length ? { open: inWords(c) } : undefined);
             for (const m of parts.missing) log('info', `"${m.label}" was not compared: ${m.why}`);
@@ -411,7 +411,7 @@ export class Workflows {
             const own = (path: string) => { const now = existsSync(join(root, path)) ? fileSha(root, path) : null; return now && left.has(`${path} ${now}`) ? { expectedSha256: now } : {}; };
             return applyChanges(store, root, [...written.map((f) => ({ ...f, ...own(f.path) })), ...g.assets.map((a) => ({ path: a.path, artifact: a.artifactId, ...own(a.path) }))], session);
           } catch (e) {
-            if (e instanceof PixelForgeError && e.code === 'file_exists') throw new PixelForgeError(e.code, e.message, 'Nothing was overwritten. Start again with another name or directory.');
+            if (e instanceof TrueframeError && e.code === 'file_exists') throw new TrueframeError(e.code, e.message, 'Nothing was overwritten. Start again with another name or directory.');
             throw e;
           }
         })();
@@ -455,9 +455,9 @@ export class Workflows {
         const start = async () => {
           if (input.url) return;
           const path = state.generated?.previewPath;
-          if (path == null) throw new PixelForgeError('no_preview', 'This project has no page that shows the new component', 'Add it to a page, then resume or start a run with mode "existing" and that url.');
+          if (path == null) throw new TrueframeError('no_preview', 'This project has no page that shows the new component', 'Add it to a page, then resume or start a run with mode "existing" and that url.');
           if (state.previewSource && !state.previewCheckpoint) addPreview(state.previewSource);
-          if (state.generated!.previewFiles.some((f) => !existsSync(join(root, f)))) throw new PixelForgeError('preview_missing', 'The temporary preview page is gone, so the component cannot be shown', 'Start a run with mode "existing" and the url of a page that shows it.');
+          if (state.generated!.previewFiles.some((f) => !existsSync(join(root, f)))) throw new TrueframeError('preview_missing', 'The temporary preview page is gone, so the component cannot be shown', 'Start a run with mode "existing" and the url of a page that shows it.');
           const served = await this.#serve(root, profile.framework?.name === 'HTML', profile.scripts, manager, input.script, log);
           server = served;
           pageUrl = new URL(path, served.url).href;
@@ -492,7 +492,7 @@ export class Workflows {
           log('tool', `Tried ${r.passed + r.failed} of ${r.checks.length} interactions and animations: ${r.failed ? `${r.failed} did not do what the prototype says` : 'all did what the prototype says'}`, { passed: r.passed, failed: r.failed, notImplemented: r.notImplemented, notChecked: r.notChecked, report: artifact.id });
           for (const c of r.checks) if (c.status !== 'pass') log('warning', `"${c.name}", ${c.trigger === 'animation' ? 'its animation' : `on ${c.trigger.replace('_', ' ')}`}: ${c.detail}`, { nodeId: c.nodeId, status: c.status, ...(c.differences.length ? { differences: c.differences } : {}) });
         } catch (e) {
-          if (!(e instanceof PixelForgeError)) throw e;
+          if (!(e instanceof TrueframeError)) throw e;
           log('warning', `The interactions could not be tried: ${e.message}`, { code: e.code, hint: e.hint });
         }
       };
@@ -526,7 +526,7 @@ export class Workflows {
           ...(input.useModel && this.#d.suggest ? { suggest: async (unfixed: Unfixed[], now: Measured) => {
             // Without a model the run is still valid, only less complete.
             try { return await this.#d.suggest!({ run, projectRoot: root, unfixed, now, graph, log }); } catch (e) {
-              if (!(e instanceof PixelForgeError)) throw e;
+              if (!(e instanceof TrueframeError)) throw e;
               log('warning', `The model could not help: ${e.message}`, { hint: e.hint });
               return [];
             }
@@ -570,8 +570,8 @@ export class Workflows {
         log('info', status === 'cancelled' ? 'Cancelled. Written files were kept.' : 'Interrupted; it can be resumed', { checkpoint: state.checkpoint });
       } else {
         message = (e as Error).message;
-        log('error', message, e instanceof PixelForgeError ? { code: e.code, hint: e.hint } : {});
-        if (!(e instanceof PixelForgeError)) console.error(e);
+        log('error', message, e instanceof TrueframeError ? { code: e.code, hint: e.hint } : {});
+        if (!(e instanceof TrueframeError)) console.error(e);
       }
       await stopServer();
       removePreview();
@@ -596,8 +596,8 @@ export class Workflows {
     if (!status) { log('warning', 'The new page did not answer in time; trying to open it anyway'); return; }
     const said = /"err":\{[^{}]*?"message":"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
     const reason = said ? (JSON.parse(`"${said}"`) as string).replace(/\u001b\[[0-9;]*m/g, '').split('\n').slice(0, 4).join(' ').slice(0, 500) : null;
-    if (status === 404) throw new PixelForgeError('preview_not_served', `The project does not serve the page that shows the new component: ${url} answers HTTP 404`, 'The server may show another copy of the project, or its routing hides new pages. Restart it, or start a run with the url of a page that shows the component.');
-    throw new PixelForgeError('preview_broken', `The page that shows the new component answers HTTP ${status}${reason ? `: ${reason}` : ''}`, 'The new files were kept. Open the page to see the whole error, then resume.');
+    if (status === 404) throw new TrueframeError('preview_not_served', `The project does not serve the page that shows the new component: ${url} answers HTTP 404`, 'The server may show another copy of the project, or its routing hides new pages. Restart it, or start a run with the url of a page that shows the component.');
+    throw new TrueframeError('preview_broken', `The page that shows the new component answers HTTP ${status}${reason ? `: ${reason}` : ''}`, 'The new files were kept. Open the page to see the whole error, then resume.');
   }
 
   async #assets(designId: string, needs: AssetNeed[], session: string, log: Log) {
@@ -614,7 +614,7 @@ export class Workflows {
 
   async #serve(root: string, plain: boolean, scripts: Record<string, string>, packageManager: string, wanted: string | undefined, log: Log): Promise<{ url: string; stop: () => Promise<void> }> {
     if (plain) { const s = await serveFolder(root); return { url: s.url, stop: s.close }; }
-    if (!existsSync(join(root, 'node_modules'))) throw new PixelForgeError('dependencies_missing', 'The project has no node_modules, so it cannot run', `Run \`${packageManager} install\` in ${root}, then resume.`);
+    if (!existsSync(join(root, 'node_modules'))) throw new TrueframeError('dependencies_missing', 'The project has no node_modules, so it cannot run', `Run \`${packageManager} install\` in ${root}, then resume.`);
     const script = wanted ?? ['dev', 'start', 'serve'].find((s) => s in scripts) ?? 'dev';
     const s = await this.#d.devServers.start({ projectRoot: root, script, scripts, packageManager });
     log('tool', s.reused ? `Using the "${script}" server that was already running` : `Started "${script}"`, { url: s.url });

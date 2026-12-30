@@ -1,4 +1,4 @@
-import type { LeftOut } from '@pixelforge/shared-types';
+import type { LeftOut } from '@trueframe/shared-types';
 
 import { tool, useLoad } from './api.ts';
 import { Icon } from './icons.tsx';

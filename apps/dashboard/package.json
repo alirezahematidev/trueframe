@@ -1,5 +1,5 @@
 {
-  "name": "@pixelforge/dashboard",
+  "name": "@trueframe/dashboard",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,18 +11,18 @@
     "format:check": "oxfmt --check 'src/**/*.{ts,tsx}' vite.config.ts"
   },
   "dependencies": {
-    "@pixelforge/project-analyzer": "workspace:*",
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/project-analyzer": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@pixelforge/agent-workflows": "workspace:*",
-    "@pixelforge/api": "workspace:*",
-    "@pixelforge/platform": "workspace:*",
-    "@pixelforge/storage": "workspace:*",
-    "@pixelforge/visual-testing": "workspace:*",
+    "@trueframe/agent-workflows": "workspace:*",
+    "@trueframe/api": "workspace:*",
+    "@trueframe/platform": "workspace:*",
+    "@trueframe/storage": "workspace:*",
+    "@trueframe/visual-testing": "workspace:*",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "6.4.0",

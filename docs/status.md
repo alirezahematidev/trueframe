@@ -15,7 +15,7 @@ All ten milestones are built. This page says how far each was verified.
 | 9 Dashboard | A whole session in a real browser, and changes by an agent and an editor that open pages show by themselves |
 | 10 Hardening | Security tests, benchmarks, and the installed packages used from an empty app on macOS (Apple silicon) |
 
-`pixelforge test`, for visual regression tests in CI, was verified on macOS only.
+`trueframe test`, for visual regression tests in CI, was verified on macOS only.
 
 Notes, prototypes and animations came later. Reading interactions and naming variables were
 verified on the real frame, which has two hover states and 86 variables that got their names from
@@ -60,6 +60,10 @@ followed it, also after the server of the agent was started again in the middle.
 - **The Figma plugin inside Figma.** It was tested with its real window and a real server,
   but an imitation of Figma's plugin API.
 - **The language model with a real account.** It was tested against an imitation.
+- **The extension.** It was installed in VS Code 1.151 and Cursor on one Mac, each with an empty profile. An
+  imitated agent was started with the entry that the extension had written with the real Claude Code. The panel
+  opened at its work, and links to a second design, the theme and the clipboard were tried in VS Code. Not tried:
+  a real conversation, the agents of Cursor and VS Code themselves, Linux, and windows that work on another computer.
 - **The CI and release workflows.** CI ran on GitHub. On Linux, five tests failed for two
   reasons that lay in the tests: four drew their picture of the design with a browser that was
   started otherwise than the one that captures, which on Linux gives other pixels for the same
@@ -72,7 +76,7 @@ followed it, also after the server of the agent was started again in the middle.
 - **Reconnecting inside Claude Code.** It was tested through the protocol, with a client that
   behaves as Claude Code documents it.
 - **Angular.** Such projects are recognised, but no code is generated for them;
-  PixelForge says so.
+  Trueframe says so.
 - **Windows.** Not supported by the package.
 
 ## Finding components by appearance

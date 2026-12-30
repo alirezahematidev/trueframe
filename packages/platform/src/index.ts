@@ -1,5 +1,6 @@
-export type { FigmaUsage } from '@pixelforge/figma-rest';
+export type { FigmaUsage } from '@trueframe/figma-rest';
 export * from './agents.ts';
+export * from './claude.ts';
 export * from './config.ts';
 export { FOCUSED } from './feature.ts';
 export * from './fixer.ts';

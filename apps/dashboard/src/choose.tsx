@@ -13,7 +13,7 @@ interface Chosen {
   project: { root: string };
   /** Whether settings from before came along. */
   imported: boolean;
-  /** The file PixelForge was just added to, for Claude Code. */
+  /** The file Trueframe was just added to, for Claude Code. */
   claude: string | null;
   agentsError: string | null;
 }
@@ -33,7 +33,7 @@ export function ChooseProject({ route }: { route: Route }) {
     void act.run(async () => {
       const r = await post<Chosen>('/api/project', { path });
       if (r.imported) toast('Opened with the settings you used before');
-      if (r.claude) toast('PixelForge was added to its .mcp.json, for Claude Code');
+      if (r.claude) toast('Trueframe was added to its .mcp.json, for Claude Code');
       if (r.agentsError) toast(`Agents were not connected: ${r.agentsError}`, 'bad');
       setChosen(r.project.root);
       reload();
@@ -45,8 +45,8 @@ export function ChooseProject({ route }: { route: Route }) {
         <Icon name="project" size={24} />
         <h1>{now ? 'Change project' : 'Choose your project'}</h1>
         <p>
-          PixelForge works in one project at a time. Its designs, comparisons and settings are kept in a{' '}
-          <code>.pixelforge</code> folder inside it.
+          Trueframe works in one project at a time. Its designs, comparisons and settings are kept in a{' '}
+          <code>.trueframe</code> folder inside it.
         </p>
         <Opener
           start=""

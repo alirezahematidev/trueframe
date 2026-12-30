@@ -1,4 +1,4 @@
-import type { Behaviour, BehaviourCheck, Expectation } from '@pixelforge/shared-types';
+import type { Behaviour, BehaviourCheck, Expectation } from '@trueframe/shared-types';
 import type { ElementHandle, JSHandle, Page } from 'playwright';
 import { collectElements, STYLE_PROPERTIES, type ElementInfo } from './snapshot.ts';
 
@@ -7,7 +7,7 @@ export interface InteractionOptions {
   behaviour: Behaviour[];
   /** Which element stands for each layer. */
   locate: (elements: ElementInfo[]) => ReadonlyMap<string, number>;
-  /** The page notes on its body what the component calls, as PixelForge's own preview does. */
+  /** The page notes on its body what the component calls, as Trueframe's own preview does. */
   reports: boolean;
   /** Whether to click. On a page that somebody uses, a click may do more than the prototype says. */
   clicks: boolean;
@@ -91,14 +91,14 @@ export async function checkInteractions(page: Page, o: InteractionOptions): Prom
       for (const e of ['navigate', 'open', 'close']) document.addEventListener(e, (x) => { if (x instanceof CustomEvent) w.__said!.push([e, x.detail].filter((v) => v !== null).join(' ')); });
       history.back = () => { w.__said!.push('back'); };
     });
-    list = await page.evaluateHandle(() => (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge);
+    list = await page.evaluateHandle(() => (globalThis as unknown as { __trueframe: Element[] }).__trueframe);
     url = page.url().split('#')[0]!;
   };
   await read();
   /** By the place it was found at, or by its name for one that was not visible then. */
   const handle = async (nodeId: string): Promise<ElementHandle<Element> | null> => (await page.evaluateHandle(({ all, i, id }) => {
     const known = i === null ? null : all[i] ?? null;
-    return known?.isConnected ? known : document.querySelector(`[data-pixelforge-node~="${CSS.escape(id)}"]`);
+    return known?.isConnected ? known : document.querySelector(`[data-trueframe-node~="${CSS.escape(id)}"]`);
   }, { all: list!, i: where.get(nodeId) ?? null, id: nodeId })).asElement() as ElementHandle<Element> | null;
   const away = async () => { await page.mouse.move(0, 0); await page.mouse.move(1, page.viewportSize()!.height - 1); };
   const quick = { timeout: 2500 };
@@ -145,11 +145,11 @@ export async function checkInteractions(page: Page, o: InteractionOptions): Prom
       }
       case 'call': case 'back': {
         const want = e.kind === 'back' ? 'back' : [e.event, e.value].filter((v) => v !== null).join(' ');
-        await page.evaluate(() => { delete document.body.dataset['pixelforge']; (window as unknown as { __said: string[] }).__said.length = 0; });
+        await page.evaluate(() => { delete document.body.dataset['trueframe']; (window as unknown as { __said: string[] }).__said.length = 0; });
         await el.click(quick);
         await page.waitForTimeout(80);
         const after = page.url();
-        const said = await page.evaluate(() => [...(window as unknown as { __said?: string[] }).__said ?? [], ...(document.body.dataset['pixelforge'] ? [document.body.dataset['pixelforge']] : [])]).catch(() => [] as string[]);
+        const said = await page.evaluate(() => [...(window as unknown as { __said?: string[] }).__said ?? [], ...(document.body.dataset['trueframe'] ? [document.body.dataset['trueframe']] : [])]).catch(() => [] as string[]);
         if (said.includes(want)) return { status: 'pass', detail: `a click ${e.kind === 'back' ? 'goes back' : `calls ${e.event}${e.value === null ? '' : ` with "${e.value}"`}`}` };
         if (after.split('#')[0] !== url) return { status: 'not-checked', detail: `a click opens ${after}. Whether that is "${b.to ?? 'the right page'}" is for a person to say` };
         return o.reports || e.kind === 'back' ? { status: 'fail', detail: 'a click does not do it', differences: [{ nodeId: b.nodeId, property: 'click', expected: want, actual: said.join(', ') || 'nothing' }] } : { status: 'not-checked', detail: 'the page does not say what a click calls there' };

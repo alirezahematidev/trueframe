@@ -1,10 +1,10 @@
-import { answerOf, checkLink, describeDesign, windowFor, WINDOWS, type Brief, type StateCheck } from '@pixelforge/agent-workflows';
-import type { GraphClient } from '@pixelforge/core-client';
-import type { Design, DesignSource, ProviderName } from '@pixelforge/design-source';
-import { figmaKey, findComponents, locate, readHistory, type Clue, type LocateInput, type ProjectFiles, type ProjectProfile } from '@pixelforge/project-analyzer';
-import { PixelForgeError, type DesignNode, type Device } from '@pixelforge/shared-types';
-import type { Artifact, Store } from '@pixelforge/storage';
-import { IMAGE_RULES, type VisualTester } from '@pixelforge/visual-testing';
+import { answerOf, checkLink, describeDesign, windowFor, WINDOWS, type Brief, type StateCheck } from '@trueframe/agent-workflows';
+import type { GraphClient } from '@trueframe/core-client';
+import type { Design, DesignSource, ProviderName } from '@trueframe/design-source';
+import { figmaKey, findComponents, locate, readHistory, type Clue, type LocateInput, type ProjectFiles, type ProjectProfile } from '@trueframe/project-analyzer';
+import { TrueframeError, type DesignNode, type Device } from '@trueframe/shared-types';
+import type { Artifact, Store } from '@trueframe/storage';
+import { IMAGE_RULES, type VisualTester } from '@trueframe/visual-testing';
 import { z } from 'zod';
 import type { Config } from './config.ts';
 import type { ToolResult } from './tools.ts';
@@ -120,7 +120,7 @@ export function featureTools(k: Kit): void {
         running = { url: drawn.url, openedAs: as, components: drawn.drawn.length, screenshot: k.link(drawn.screenshot), warnings: drawn.warnings };
         if (!drawn.drawn.length) notes.push('The running page does not say which components draw it. That needs the development server of a React, Vue or Svelte app.');
       } catch (e) {
-        if (!(e instanceof PixelForgeError)) throw e;
+        if (!(e instanceof TrueframeError)) throw e;
         notes.push(`The page was not looked at: ${e.message}`);
       }
     }
@@ -156,7 +156,7 @@ export function featureTools(k: Kit): void {
     const root = await g.node(id);
     if (root.nodeType === 'DOCUMENT' || root.nodeType === 'CANVAS') {
       const frames = await designs.frames(d.id, id);
-      throw new PixelForgeError('not_one_state', `The link leads to a whole ${root.nodeType === 'CANVAS' ? 'page' : 'file'}, not to something on it`, `Compare one of its frames: ${frames.slice(0, 12).map((f) => `${f.id} (${f.name})`).join(', ')}${frames.length > 12 ? ', …' : ''}.`);
+      throw new TrueframeError('not_one_state', `The link leads to a whole ${root.nodeType === 'CANVAS' ? 'page' : 'file'}, not to something on it`, `Compare one of its frames: ${frames.slice(0, 12).map((f) => `${f.id} (${f.name})`).join(', ')}${frames.length > 12 ? ', …' : ''}.`);
     }
     const { brief } = await describe(g, id);
     const r = await checkLink(tester, {
@@ -170,7 +170,7 @@ export function featureTools(k: Kit): void {
     // One state that was asked for answers as it always did.
     if (r.states.length === 1) {
       const c = r.checks[0];
-      if (!c) throw new PixelForgeError('component_not_on_page', `${r.missing[0]?.why ?? 'Nothing on this page looks like it'}: "${brief.name}"`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+      if (!c) throw new TrueframeError('component_not_on_page', `${r.missing[0]?.why ?? 'Nothing on this page looks like it'}: "${brief.name}"`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
       const { onlyOnPage, ...v } = answerOf(c.report) as { onlyOnPage: unknown[] } & Record<string, unknown>;
       return k.reply({ ...v, onlyOnPage: onlyOnPage.slice(0, 40), ...said, window: r.window, ...links(c) }, a.pictures ? shown(c) : []);
     }
@@ -179,7 +179,7 @@ export function featureTools(k: Kit): void {
       const { pairs: _, notCompared: _n, differences, unsure, onlyOnPage, ...v } = answerOf(c.report) as { pairs: unknown; notCompared: unknown; differences: unknown[]; unsure: unknown[]; onlyOnPage: unknown[]; result: 'differs' | 'look' | 'matches' } & Record<string, unknown>;
       return { nodeId: c.nodeId, label: c.label, ...v, differences: differences.slice(0, most), moreDifferences: Math.max(0, differences.length - most), unsure: unsure.slice(0, 6), onlyOnPage: onlyOnPage.slice(0, 10), ...links(c) };
     });
-    if (!states.length) throw new PixelForgeError('component_not_on_page', `Nothing on this page looks like what "${brief.name}" shows`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+    if (!states.length) throw new TrueframeError('component_not_on_page', `Nothing on this page looks like what "${brief.name}" shows`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
     const count = (x: string) => states.filter((s) => s.result === x).length;
     const worst = count('differs') ? 'differs' : count('look') ? 'look' : 'matches';
     // The worst first, as those are read and the pictures of the first are sent along.

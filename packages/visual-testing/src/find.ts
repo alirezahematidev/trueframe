@@ -1,4 +1,4 @@
-import type { ElementInfo } from '@pixelforge/browser-runner';
+import type { ElementInfo } from '@trueframe/browser-runner';
 import { compareComponent, fitOf, type ComponentCheck } from './component.ts';
 import type { MappedNode } from './mapping.ts';
 

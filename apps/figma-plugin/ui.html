@@ -9,10 +9,10 @@
   #status.bad { color: var(--figma-color-text-danger, #b52526); }
 </style>
 <strong id="name">Select one frame</strong>
-<label>Key <input id="key" type="password" autocomplete="off"><small>From the settings page of the PixelForge dashboard</small></label>
-<button id="send" disabled>Send to PixelForge</button>
+<label>Key <input id="key" type="password" autocomplete="off"><small>From the settings page of the Trueframe dashboard</small></label>
+<button id="send" disabled>Send to Trueframe</button>
 <p id="status" role="status"></p>
-<small>Goes only to PixelForge on this computer. The document is not changed.</small>
+<small>Goes only to Trueframe on this computer. The document is not changed.</small>
 <script>
   const ADDRESS = 'http://localhost:4777/bridge/snapshot';
   const $ = (id) => document.getElementById(id);
@@ -28,9 +28,9 @@
     try {
       const r = await fetch(ADDRESS, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${$('key').value.trim()}` }, body: JSON.stringify(snapshot) });
       const v = await r.json();
-      if (!r.ok) say(v.error?.message ?? `PixelForge answered ${r.status}`, true);
+      if (!r.ok) say(v.error?.message ?? `Trueframe answered ${r.status}`, true);
       else say(`Sent "${v.node}" with ${v.variables} variables${notes ? `, ${notes} notes` : ''}${animated ? `, ${animated} animated layers` : ''}.${missing ? ` ${missing} could not be read.` : ''}`);
-    } catch { say('PixelForge does not answer. Start its dashboard on port 4777.', true); }
+    } catch { say('Trueframe does not answer. Start its dashboard on port 4777.', true); }
   }
   onmessage = async (e) => {
     const m = e.data.pluginMessage;

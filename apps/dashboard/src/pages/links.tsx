@@ -1,4 +1,4 @@
-import type { ComponentInfo } from '@pixelforge/project-analyzer';
+import type { ComponentInfo } from '@trueframe/project-analyzer';
 import {
   matchComponent,
   placeProps,
@@ -6,8 +6,8 @@ import {
   type ComponentCandidate,
   type ComponentLink,
   type FigmaInstance,
-} from '@pixelforge/project-analyzer/match';
-import type { Rect, Region } from '@pixelforge/shared-types';
+} from '@trueframe/project-analyzer/match';
+import type { Rect, Region } from '@trueframe/shared-types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { all, artifactUrl, go, href, tool, useAction, useGuard, useLoad, type ApiError, type Route } from '../api.ts';
@@ -74,7 +74,7 @@ function Choose({ query }: { query: URLSearchParams }) {
   return (
     <Page narrow title="Component links" back={above} meta={<InProject />}>
       <p className="lead">
-        Say which component of your project stands for a component in Figma. PixelForge finds many by their name. The
+        Say which component of your project stands for a component in Figma. Trueframe finds many by their name. The
         links you make here come first, in every plan and in all generated code.
       </p>
       <form
@@ -183,7 +183,7 @@ export function SavedLinks({ action }: { action?: ReactNode }) {
       ) : (
         <Empty>
           {list.data
-            ? 'None yet. PixelForge finds components by their name; link the ones it cannot find.'
+            ? 'None yet. Trueframe finds components by their name; link the ones it cannot find.'
             : list.error
               ? ''
               : 'Looking…'}
@@ -197,7 +197,7 @@ async function remove(project: string, figmaKey: string, name: string): Promise<
     title: 'Remove this link?',
     danger: true,
     action: 'Remove link',
-    body: <p>PixelForge will look for “{name}” by its name again. Your code is not changed.</p>,
+    body: <p>Trueframe will look for “{name}” by its name again. Your code is not changed.</p>,
   });
   if (!yes) return false;
   await tool('project_remove_component_mapping', { project, figmaKey });
@@ -374,7 +374,7 @@ function ByLook({
       <h3>Find by appearance</h3>
       {!mine && (
         <p className="soft">
-          Give a page of your running app that uses many of its components. PixelForge compares how they look there with
+          Give a page of your running app that uses many of its components. Trueframe compares how they look there with
           the design.
         </p>
       )}

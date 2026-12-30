@@ -119,7 +119,7 @@ function Shell() {
   const isLive = useIsLive();
   const live = data?.runs.filter(isLive).length ?? 0;
   useEffect(() => {
-    document.title = `${decide ? `(${decide}) ` : ''}${!known ? 'Not found' : choosing ? 'Choose a project' : title}${project ? ` · ${project.name ?? shortPath(project.root)}` : ''} · PixelForge`;
+    document.title = `${decide ? `(${decide}) ` : ''}${!known ? 'Not found' : choosing ? 'Choose a project' : title}${project ? ` · ${project.name ?? shortPath(project.root)}` : ''} · Trueframe`;
   }, [title, known, decide, choosing, project]);
   const shared = useMemo(() => ({ data, error, reload }), [data, error, reload]);
   return (
@@ -136,9 +136,9 @@ function Shell() {
           Skip to the page
         </a>
         <div className="nav">
-          <a className="brand" href="#/" aria-label="PixelForge">
+          <a className="brand" href="#/" aria-label="Trueframe">
             <img src="/icon.svg" alt="" width="20" height="20" />
-            <span>PixelForge</span>
+            <span>Trueframe</span>
           </a>
           {project && (
             <a className="which" href={href('project', 'choose')} data-tip={project.root}>
@@ -183,17 +183,17 @@ function Shell() {
           {link === 'off' && (
             <div className="banner" role="alert">
               <i className="spin" />
-              PixelForge is not answering. Trying again…
+              Trueframe is not answering. Trying again…
             </div>
           )}
           {link === 'out' && (
             <div className="banner" role="alert">
               <Icon name="lock" />
-              PixelForge was started again. Open the new link it printed to go on.
+              Trueframe was started again. Open the new link it printed to go on.
             </div>
           )}
           {!data ? (
-            <Frame title={known ? title : 'PixelForge'}>
+            <Frame title={known ? title : 'Trueframe'}>
               {error ? <Problem error={error} retry={reload} /> : <Loading />}
             </Frame>
           ) : choosing ? (

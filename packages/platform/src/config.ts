@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve, sep } from 'node:path';
-import { FIGMA_PLANS } from '@pixelforge/figma-rest';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { FIGMA_PLANS } from '@trueframe/figma-rest';
+import { TrueframeError } from '@trueframe/shared-types';
 import { z } from 'zod';
 import { CONFIG_FILE, DATA_FOLDER, findRoot, homeOf } from './home.ts';
 
@@ -21,7 +21,7 @@ export const DEVICE_PARTS_RULES = ['leave-out', 'build'] as const;
 export const TOOL_SETS = ['focused', 'all'] as const;
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
-/** Preferences people can change while PixelForge runs. No secrets belong here. */
+/** Preferences people can change while Trueframe runs. No secrets belong here. */
 export const Settings = z.strictObject({
   permissions: z.array(z.enum(PERMISSIONS)).default([]),
   projectRoots: z.array(z.string().min(1)).default([]),
@@ -49,11 +49,11 @@ export const Settings = z.strictObject({
 });
 export type Settings = z.infer<typeof Settings>;
 
-/** `pixelforge.config.json` in an app: every setting, and what is decided before the dashboard runs. */
+/** `trueframe.config.json` in an app: every setting, and what is decided before the dashboard runs. */
 export const ConfigFile = z.strictObject({
   $schema: z.string().optional(),
   port: z.number().int().min(1).max(65535).optional().describe('Port of the dashboard. Default: 4777, or the next free one.'),
-  mcp: z.strictObject({ autoConnect: z.boolean().default(true).describe('Whether starting the dashboard adds PixelForge to .mcp.json and reconnects agents that are running'),
+  mcp: z.strictObject({ autoConnect: z.boolean().default(true).describe('Whether starting the dashboard adds Trueframe to .mcp.json and reconnects agents that are running'),
     tools: z.enum(TOOL_SETS).default('focused').describe('"focused": the few tools that an agent needs to go from a link to a checked change. "all": every single step as a tool of its own, which costs an agent several times as much to read') }).prefault({}),
   ...Settings.shape,
 });
@@ -66,14 +66,14 @@ const Credentials = z.strictObject({ figmaToken: z.string().min(1).optional(), f
 export type Credentials = z.infer<typeof Credentials>;
 
 export interface Config {
-  /** The app PixelForge was started in, if there is one. */
+  /** The app Trueframe was started in, if there is one. */
   readonly root: string | null;
-  /** The same, or the app around the folder it was started in that knows nothing of PixelForge yet. Data is not kept there. */
+  /** The same, or the app around the folder it was started in that knows nothing of Trueframe yet. Data is not kept there. */
   readonly app: string | null;
   readonly dataDir: string;
   /** What is kept per person: trust, Figma's limits, connected agents. */
   readonly home: string;
-  /** The app's `pixelforge.config.json`, if it has one. */
+  /** The app's `trueframe.config.json`, if it has one. */
   readonly file: string | null;
   readonly port: number | undefined;
   readonly autoConnect: boolean;
@@ -120,21 +120,21 @@ class JsonFile<T> {
   constructor(path: string, schema: z.ZodType<T>, raw = false) { this.path = path; this.#schema = schema; this.#raw = raw; this.#value = this.#read({}); }
   #read(raw: unknown): T {
     const r = this.#schema.safeParse(raw);
-    if (!r.success) throw new PixelForgeError('bad_config', `${this.path}: ${z.prettifyError(r.error)}`);
+    if (!r.success) throw new TrueframeError('bad_config', `${this.path}: ${z.prettifyError(r.error)}`);
     return this.#raw ? raw as T : r.data;
   }
   get(): T {
     const at = existsSync(this.path) ? statSync(this.path).mtimeMs : 0;
     if (at === this.#seen) return this.#value;
     let raw: unknown = {};
-    if (at) try { raw = JSON.parse(readFileSync(this.path, 'utf8')); } catch { throw new PixelForgeError('bad_config', `${this.path} is not valid JSON`); }
+    if (at) try { raw = JSON.parse(readFileSync(this.path, 'utf8')); } catch { throw new TrueframeError('bad_config', `${this.path} is not valid JSON`); }
     this.#value = this.#read(raw);
     this.#seen = at;
     return this.#value;
   }
   set(value: unknown): T {
     const r = this.#schema.safeParse(value);
-    if (!r.success) throw new PixelForgeError('bad_settings', z.prettifyError(r.error));
+    if (!r.success) throw new TrueframeError('bad_settings', z.prettifyError(r.error));
     const tmp = `${this.path}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(r.data, null, 2), { mode: 0o600 });
     chmodSync(tmp, 0o600);
@@ -163,7 +163,7 @@ const real = (p: string) => { try { return realpathSync(p); } catch { return res
 const within = (p: string, root: string) => { const [a, b] = [real(p), real(root)]; return a === b || a.startsWith(b + sep); };
 const DEFAULTS = Settings.parse({});
 
-/** What of some settings lets PixelForge do or send more than it would by itself. */
+/** What of some settings lets Trueframe do or send more than it would by itself. */
 function grantsOf(v: FileValues, root: string | null): { grant: string; label: string; path: string; item?: string }[] {
   const says: Record<Permission, string> = { write: 'write files', run: 'run scripts of the project', 'approve-baselines': 'let agents approve baselines', 'approve-changes': 'let agents pass on your decisions', delete: 'let agents delete workflows and designs' };
   const cost = v.llm?.maxCostUsdPerRun ?? 0;
@@ -179,27 +179,27 @@ function grantsOf(v: FileValues, root: string | null): { grant: string; label: s
 
 /**
  * Environment variables win over the app's file, and that wins over saved settings.
- * With `adopt`, the app that `cwd` is in gets its own folder; otherwise only one that has PixelForge set up or installed.
+ * With `adopt`, the app that `cwd` is in gets its own folder; otherwise only one that has Trueframe set up or installed.
  * `root` is a project someone chose, whatever is around it.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd(), o: { adopt?: boolean; root?: string } = {}): Config {
-  const forced = list(env['PIXELFORGE_PERMISSIONS']);
+  const forced = list(env['TRUEFRAME_PERMISSIONS']);
   const bad = forced?.filter((p) => !PERMISSIONS.includes(p as Permission)) ?? [];
-  if (bad.length) throw new PixelForgeError('bad_config', `Unknown PIXELFORGE_PERMISSIONS: ${bad.join(', ')}`, `Known: ${PERMISSIONS.join(', ')}`);
-  const forcedTools = env['PIXELFORGE_TOOLS'] || undefined;
-  if (forcedTools && !TOOL_SETS.includes(forcedTools as (typeof TOOL_SETS)[number])) throw new PixelForgeError('bad_config', `Unknown PIXELFORGE_TOOLS: ${forcedTools}`, `Known: ${TOOL_SETS.join(', ')}`);
+  if (bad.length) throw new TrueframeError('bad_config', `Unknown TRUEFRAME_PERMISSIONS: ${bad.join(', ')}`, `Known: ${PERMISSIONS.join(', ')}`);
+  const forcedTools = env['TRUEFRAME_TOOLS'] || undefined;
+  if (forcedTools && !TOOL_SETS.includes(forcedTools as (typeof TOOL_SETS)[number])) throw new TrueframeError('bad_config', `Unknown TRUEFRAME_TOOLS: ${forcedTools}`, `Known: ${TOOL_SETS.join(', ')}`);
   // Tokens go to these addresses, so only a local test server may stand in for the real ones.
   const local = (name: string) => {
     const v = env[name];
-    if (v && !['127.0.0.1', 'localhost'].includes(new URL(v).hostname)) throw new PixelForgeError('bad_config', `${name} may only point to this machine`);
+    if (v && !['127.0.0.1', 'localhost'].includes(new URL(v).hostname)) throw new TrueframeError('bad_config', `${name} may only point to this machine`);
     return v || undefined;
   };
   const root = o.root === undefined ? findRoot(cwd, env, o.adopt) : real(o.root);
   const home = homeOf(env);
-  const inApp = !env['PIXELFORGE_DATA'] && root !== null;
-  const dataDir = inApp ? join(root, DATA_FOLDER) : resolve(env['PIXELFORGE_DATA'] || home);
-  // A link could make PixelForge write anywhere, and would come with the repository.
-  if (inApp && existsSync(dataDir) && !lstatSync(dataDir).isDirectory()) throw new PixelForgeError('bad_config', `${dataDir} is not a folder`);
+  const inApp = !env['TRUEFRAME_DATA'] && root !== null;
+  const dataDir = inApp ? join(root, DATA_FOLDER) : resolve(env['TRUEFRAME_DATA'] || home);
+  // A link could make Trueframe write anywhere, and would come with the repository.
+  if (inApp && existsSync(dataDir) && !lstatSync(dataDir).isDirectory()) throw new TrueframeError('bad_config', `${dataDir} is not a folder`);
   const fresh = !existsSync(dataDir);
   for (const d of [home, dataDir]) mkdirSync(d, { recursive: true, mode: 0o700 });
   // Designs and keys must not end up in the repository, whatever its own .gitignore says.
@@ -249,9 +249,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     setTrusted({ grants: imported ? grantsOf(rest, root).map((g) => g.grant) : [] });
   }
 
-  const roots = list(env['PIXELFORGE_PROJECT_ROOTS'], delimiter);
-  const hosts = list(env['PIXELFORGE_ALLOWED_HOSTS']);
-  const desktop = env['PIXELFORGE_FIGMA_DESKTOP'];
+  const roots = list(env['TRUEFRAME_PROJECT_ROOTS'], delimiter);
+  const hosts = list(env['TRUEFRAME_ALLOWED_HOSTS']);
+  const desktop = env['TRUEFRAME_FIGMA_DESKTOP'];
   const byEnv = Object.entries({
     permissions: forced, projectRoots: roots, allowedHosts: hosts, figmaDesktopUrl: desktop, figmaToken: env['FIGMA_TOKEN'] || undefined, anthropicApiKey: env['ANTHROPIC_API_KEY'] || undefined,
   }).filter(([, v]) => v !== undefined).map(([k]) => k);
@@ -264,7 +264,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
   // A mistake in a file is better heard of now than in the middle of something.
   state(); fixed();
   return {
-    root, app: root ?? findRoot(cwd, env, true), dataDir, home, imported, figmaBaseUrl: local('PIXELFORGE_FIGMA_BASE_URL'), llmBaseUrl: local('PIXELFORGE_ANTHROPIC_BASE_URL'), keyFrom,
+    root, app: root ?? findRoot(cwd, env, true), dataDir, home, imported, figmaBaseUrl: local('TRUEFRAME_FIGMA_BASE_URL'), llmBaseUrl: local('TRUEFRAME_ANTHROPIC_BASE_URL'), keyFrom,
     get file() { return file && existsSync(file.path) ? file.path : null; },
     get port() { return file?.get().port; },
     get toolSet() { return forcedTools as Config['toolSet'] | undefined ?? file?.get().mcp?.tools ?? 'focused'; },
@@ -297,16 +297,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     accept(grants) {
       const { pending } = state();
       const unknown = grants.filter((g) => !pending.some((p) => p.grant === g));
-      if (unknown.length) throw new PixelForgeError('bad_request', 'That is no longer asked for', 'Look at what is asked for now, and decide again.');
+      if (unknown.length) throw new TrueframeError('bad_request', 'That is no longer asked for', 'Look at what is asked for now, and decide again.');
       setTrusted({ grants: [...new Set([...trusted()?.grants ?? [], ...grants])] });
     },
     update(changes) {
-      if (!isTree(changes)) throw new PixelForgeError('bad_settings', 'Settings must be an object');
+      if (!isTree(changes)) throw new TrueframeError('bad_settings', 'Settings must be an object');
       const [now, f, before] = [state().settings as unknown as Tree, fileValues() as Tree, saved.get() as unknown as Tree];
       const inFile = leaves(f);
       const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
       const no = [...byEnv.filter((k) => k in changes), ...inFile.filter((p) => at(changes, p) !== undefined && !same(at(changes, p), at(now, p)))];
-      if (no.length) throw new PixelForgeError('setting_locked', no.map((k) => `${k} is set by ${byEnv.includes(k) ? 'an environment variable' : CONFIG_FILE}`).join('; '), 'Change it there.');
+      if (no.length) throw new TrueframeError('setting_locked', no.map((k) => `${k} is set by ${byEnv.includes(k) ? 'an environment variable' : CONFIG_FILE}`).join('; '), 'Change it there.');
       let next: Tree = { ...before, ...changes };
       // What the file fixes stays saved as it was, so that it returns when the file no longer names it.
       for (const p of inFile) next = put(next, p, at(before, p));

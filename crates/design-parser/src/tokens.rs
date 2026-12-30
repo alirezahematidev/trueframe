@@ -25,7 +25,7 @@ fn named(s: &str) -> Option<String> {
 impl Variables {
     /// True for a variable whose source said it could not name it.
     pub fn is_unnamed(&self, id: &str) -> bool {
-        self.0.pixelforge_unnamed.contains_key(id)
+        self.0.trueframe_unnamed.contains_key(id)
     }
 
     /// Follows aliases to a literal. `modes` maps collection ID to the active mode;
@@ -41,7 +41,7 @@ impl Variables {
             }
             r.chain.push(current.clone());
             let Some(var) = self.0.variables.get(&current) else {
-                r.reason = Some(self.0.pixelforge_unnamed.get(&current).cloned()
+                r.reason = Some(self.0.trueframe_unnamed.get(&current).cloned()
                     .unwrap_or_else(|| format!("variable {current} is not in the file's variables")));
                 return r;
             };

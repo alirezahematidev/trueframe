@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 
 export interface Artifact {
   id: string; sessionId: string | null; kind: string; mime: string; sha256: string; bytes: number;
@@ -81,7 +81,7 @@ export class Store {
     this.root = resolve(root);
     // Designs and screenshots can be confidential: owner access only.
     mkdirSync(join(this.root, 'blobs'), { recursive: true, mode: 0o700 });
-    const db = join(this.root, 'pixelforge.db');
+    const db = join(this.root, 'trueframe.db');
     this.#db = new DatabaseSync(db);
     // SQLite gives its side files the same mode.
     chmodSync(db, 0o600);
@@ -248,7 +248,7 @@ export class Store {
   }
   getArtifact(id: string): Artifact {
     const r = this.#get('SELECT * FROM artifacts WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('artifact_not_found', `No artifact ${id}`);
+    if (!r) throw new TrueframeError('artifact_not_found', `No artifact ${id}`);
     return this.#artifact(r);
   }
   recentArtifacts(kind: string, limit = 20): Artifact[] {
@@ -273,14 +273,14 @@ export class Store {
   }
   getSession(id: string): Session {
     const r = this.#get('SELECT * FROM sessions WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('session_not_found', `No session ${id}`);
+    if (!r) throw new TrueframeError('session_not_found', `No session ${id}`);
     return this.#session(r);
   }
   listSessions(limit = 50): Session[] { return this.#all('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?', limit).map((r) => this.#session(r)); }
   /** Rejects sessions that are finished, so a cancelled one cannot keep growing. */
   requireActive(id: string): Session {
     const s = this.getSession(id);
-    if (s.status !== 'active') throw new PixelForgeError('session_not_active', `Session ${id} is ${s.status}`);
+    if (s.status !== 'active') throw new TrueframeError('session_not_active', `Session ${id} is ${s.status}`);
     return s;
   }
   setSessionStatus(id: string, status: SessionStatus): Session {
@@ -323,12 +323,12 @@ export class Store {
   }
   getBaseline(id: string): Baseline {
     const r = this.#get('SELECT * FROM baselines WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('baseline_not_found', `No baseline ${id}`);
+    if (!r) throw new TrueframeError('baseline_not_found', `No baseline ${id}`);
     return this.#baseline(r);
   }
   approveBaseline(id: string): { approved: Baseline; superseded: Baseline | null } {
     const b = this.getBaseline(id);
-    if (b.status !== 'proposed') throw new PixelForgeError('baseline_not_proposed', `Baseline ${id} is already ${b.status}`);
+    if (b.status !== 'proposed') throw new TrueframeError('baseline_not_proposed', `Baseline ${id} is already ${b.status}`);
     const old = this.approvedBaseline(b.name, b.environment);
     this.#db.exec('BEGIN IMMEDIATE');
     try {
@@ -367,7 +367,7 @@ export class Store {
   }
   getRun(id: string): Run {
     const r = this.#get('SELECT * FROM runs WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('run_not_found', `No run ${id}`);
+    if (!r) throw new TrueframeError('run_not_found', `No run ${id}`);
     return this.#run_(r);
   }
   listRuns(limit = 50): Run[] { return this.#all('SELECT * FROM runs ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).map((r) => this.#run_(r)); }
@@ -400,7 +400,7 @@ export class Store {
   }
   getFix(id: string): Fix {
     const r = this.#get('SELECT * FROM fixes WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('fix_not_found', `No fix ${id}`);
+    if (!r) throw new TrueframeError('fix_not_found', `No fix ${id}`);
     return this.#fix(r);
   }
   /** The newest first. */
@@ -441,7 +441,7 @@ export class Store {
   }
   getApproval(id: string): Approval {
     const r = this.#get('SELECT * FROM approvals WHERE id = ?', id);
-    if (!r) throw new PixelForgeError('approval_not_found', `No approval request ${id}`);
+    if (!r) throw new TrueframeError('approval_not_found', `No approval request ${id}`);
     return this.#approval(r);
   }
   listApprovals(o: { runId?: string; status?: Approval['status'] } = {}): Approval[] {
@@ -450,7 +450,7 @@ export class Store {
   decideApproval(id: string, decision: 'approved' | 'rejected', by: string): Approval {
     this.getApproval(id);
     const { changes } = this.#run(`UPDATE approvals SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, decision, new Date().toISOString(), by, id);
-    if (!changes) throw new PixelForgeError('approval_already_decided', `${id} was already decided`);
+    if (!changes) throw new TrueframeError('approval_already_decided', `${id} was already decided`);
     return this.getApproval(id);
   }
   markApplied(id: string): void { this.#run(`UPDATE approvals SET status = 'applied' WHERE id = ? AND status = 'approved'`, id); }

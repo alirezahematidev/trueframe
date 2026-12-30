@@ -314,14 +314,14 @@ function Setup({ data, settings }: { data: Overview; settings: State }) {
     {
       done: settings.effective.permissions.includes('write'),
       title: 'Allow writing files',
-      text: 'PixelForge only writes inside your project, and every change can be undone.',
+      text: 'Trueframe only writes inside your project, and every change can be undone.',
       to: href('settings', 'permissions'),
       action: 'Choose',
     },
     {
       done: data.runs.length > 0,
       title: 'Work on a design',
-      text: 'Give the Figma link of a feature to your agent and watch it here, or let PixelForge build a frame.',
+      text: 'Give the Figma link of a feature to your agent and watch it here, or let Trueframe build a frame.',
       to: href('runs', 'new'),
       action: 'Start',
     },

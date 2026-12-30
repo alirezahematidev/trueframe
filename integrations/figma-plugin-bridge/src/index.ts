@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import type { Artifact, Store } from '@pixelforge/storage';
+import { TrueframeError } from '@trueframe/shared-types';
+import type { Artifact, Store } from '@trueframe/storage';
 import { z } from 'zod';
 
 type Json = Record<string, unknown>;
@@ -27,10 +27,10 @@ export type Snapshot = z.infer<typeof Snapshot>;
 const KIND = 'plugin-snapshot';
 export function saveSnapshot(store: Store, raw: unknown): { artifact: Artifact; snapshot: Snapshot } {
   const r = Snapshot.safeParse(raw);
-  if (!r.success) throw new PixelForgeError('bad_snapshot', `The plugin sent something unexpected: ${z.prettifyError(r.error).slice(0, 500)}`);
+  if (!r.success) throw new TrueframeError('bad_snapshot', `The plugin sent something unexpected: ${z.prettifyError(r.error).slice(0, 500)}`);
   const s = r.data;
   const png = s.render && Buffer.from(s.render.png, 'base64');
-  if (png && !png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new PixelForgeError('bad_snapshot', 'The picture the plugin sent is not a PNG');
+  if (png && !png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new TrueframeError('bad_snapshot', 'The picture the plugin sent is not a PNG');
   const render = png ? store.addArtifact({ data: png, mime: 'image/png', kind: 'plugin-render', meta: { nodeId: s.node.document.id, scale: s.render!.scale } }) : null;
   const artifact = store.addArtifact({ data: Buffer.from(JSON.stringify({ ...s, render: null })), mime: 'application/json', kind: KIND, meta: { render: render?.id ?? null,  nodeId: s.node.document.id, nodeName: s.node.document.name, fileKey: s.fileKey, fileName: s.fileName, variables: s.variables.length } });
   return { artifact, snapshot: s };
@@ -68,7 +68,7 @@ export interface Merged { response: Json; filled: { nodeId: string; property: st
 /** Differ between the two by nature, and say nothing about the design. */
 const IGNORED = new Set(['children', 'id', 'absoluteRenderBounds', 'pluginData', 'sharedPluginData', 'exportSettings', 'scrollBehavior', 'devStatus']);
 /** Lists that REST gives as empty, or in fewer words. They are taken where REST has none, and never contradict it. */
-const ADDED = new Set(['interactions', 'annotations', 'pixelforgeMotion']);
+const ADDED = new Set(['interactions', 'annotations', 'trueframeMotion']);
 
 /**
  * Adds what the plugin knows to a REST answer. The REST answer is from a fixed file version, so

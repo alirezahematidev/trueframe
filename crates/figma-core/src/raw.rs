@@ -262,9 +262,9 @@ pub struct Node {
     pub background: Option<Value>,
     pub background_color: Option<Color>,
 
-    /// Set by PixelForge, not Figma, on nodes from a provider that reports only some
+    /// Set by Trueframe, not Figma, on nodes from a provider that reports only some
     /// properties. Says what is missing, so absence is not read as "none".
-    pub pixelforge_partial: Option<String>,
+    pub trueframe_partial: Option<String>,
 
     #[serde(flatten)]
     pub extra: Extra,
@@ -335,7 +335,7 @@ pub struct VariablesMeta {
     pub variables: BTreeMap<String, Variable>,
     #[serde(default)]
     pub variable_collections: BTreeMap<String, VariableCollection>,
-    /// Set by PixelForge, not Figma: variables a source knows of but could not name, and why.
+    /// Set by Trueframe, not Figma: variables a source knows of but could not name, and why.
     #[serde(default)]
-    pub pixelforge_unnamed: BTreeMap<String, String>,
+    pub trueframe_unnamed: BTreeMap<String, String>,
 }

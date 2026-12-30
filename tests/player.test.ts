@@ -16,7 +16,7 @@ beforeAll(async () => {
   dir = tempDir();
   figma = await mockFigma();
   figma.state.nodes = prototypeNodes({ variants: screens });
-  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data') }, dir.path));
+  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data') }, dir.path));
   const d = await p.open(PROTOTYPE_URL);
   for (const s of (await scenesOf(p, d.id, [frame.id, ...Object.keys(screens)])).scenes) known.set(s.id, s);
 });

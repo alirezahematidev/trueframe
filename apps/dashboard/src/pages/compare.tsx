@@ -1,6 +1,6 @@
-import type { Rect } from '@pixelforge/shared-types';
-import type { Baseline, Iteration } from '@pixelforge/storage';
-import type { Finding, FrameReport, Picture, PictureReport } from '@pixelforge/visual-testing';
+import type { Rect } from '@trueframe/shared-types';
+import type { Baseline, Iteration } from '@trueframe/storage';
+import type { Finding, FrameReport, Picture, PictureReport } from '@trueframe/visual-testing';
 import { useEffect, useMemo, useState } from 'react';
 
 import { artifactUrl, get, go, href, post, useAction, useLoad, type Route } from '../api.ts';

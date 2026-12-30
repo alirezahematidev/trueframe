@@ -44,7 +44,7 @@ beforeAll(async () => {
   [figma.state.render, figma.state.render2] = [await shoot(1), await shoot(2)];
   await runner.close();
   await app.close();
-  p = await createPlatform(loadConfig({ PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_PROJECT_ROOTS: dir.path }, dir.path, { root: join(dir.path, 'site') }));
+  p = await createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_PROJECT_ROOTS: dir.path }, dir.path, { root: join(dir.path, 'site') }));
   api = await startApi(p, { port: 0, dist: join(dir.path, 'dist') });
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -64,8 +64,8 @@ afterAll(async () => { await browser.close(); await api.close(); await p.close()
 describe.concurrent('on its own', () => {
 test('what a file of the app asks for is shown, allowed by a person, and the agents of the app can be reconnected', async ({ expect, onTestFinished }) => {
   const [app, home] = [join(dir.path, 'asking'), join(dir.path, 'asking-home')];
-  writeFiles(app, { 'package.json': '{"name":"asking"}', 'pixelforge.config.json': '{"permissions":["write","run"],"maxIterations":4,"browser":{"name":"firefox"}}' });
-  const config = loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET }, app, { adopt: true });
+  writeFiles(app, { 'package.json': '{"name":"asking"}', 'trueframe.config.json': '{"permissions":["write","run"],"maxIterations":4,"browser":{"name":"firefox"}}' });
+  const config = loadConfig({ TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET }, app, { adopt: true });
   const mine = createPlatform(config);
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
@@ -74,7 +74,7 @@ test('what a file of the app asks for is shown, allowed by a person, and the age
   seat.set({ client: 'some-agent', state: 'ready', connectedAt: new Date().toISOString() });
   onTestFinished(async () => { seat.close(); await w.context().close(); await own.close(); await mine.close(); });
   await w.goto(own.loginUrl);
-  await w.getByText('pixelforge.config.json asks for more than PixelForge may do').waitFor();
+  await w.getByText('trueframe.config.json asks for more than Trueframe may do').waitFor();
   expect(await w.locator('.asks li').allInnerTexts()).toEqual(['Write files', 'Run scripts of the project']);
   expect([...config.permissions]).toEqual([]);
   await w.getByRole('button', { name: 'Allow all' }).click();
@@ -105,7 +105,7 @@ test('what a file of the app asks for is shown, allowed by a person, and the age
 test('a workflow, a design and a project are deleted after a question that says what goes and what stays', async ({ expect, onTestFinished }) => {
   const root = join(dir.path, 'gone');
   htmlProject(root);
-  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: join(dir.path, 'gone-home'), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET, PIXELFORGE_PERMISSIONS: 'write,run' }, root, { root }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_HOME: join(dir.path, 'gone-home'), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET, TRUEFRAME_PERMISSIONS: 'write,run' }, root, { root }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   w.setDefaultTimeout(8000);
@@ -163,7 +163,7 @@ test('a workflow, a design and a project are deleted after a question that says 
   await dialog.getByRole('button', { name: 'Delete project and data' }).click();
   await w.getByText('The project and its data were deleted').waitFor();
   await w.getByRole('heading', { name: /project/i }).first().waitFor();
-  expect([existsSync(join(root, '.pixelforge')), existsSync(join(root, 'first.html')), existsSync(join(root, 'index.html'))]).toEqual([false, true, true]);
+  expect([existsSync(join(root, '.trueframe')), existsSync(join(root, 'first.html')), existsSync(join(root, 'index.html'))]).toEqual([false, true, true]);
 }, 60_000);
 
 test('a component without a match is found by its looks on a page of the app', async ({ expect, onTestFinished }) => {
@@ -171,7 +171,7 @@ test('a component without a match is found by its looks on a page of the app', a
   const app = await mockApp({ '/shop': `<!doctype html><body style="margin:0;height:900px"><button style="margin:600px 0 0 20px;width:300px;height:48px;border:0;border-radius:8px;background:#2563EB;color:#fff;font:700 16px/24px sans-serif">Buy now</button><script>function Cta() {} document.querySelector('button').__reactFiber$x = { type: 'button', return: { type: Cta, tag: 0, memoizedProps: { look: 'solid', wide: true }, child: { type: 'button' }, return: { tag: 3 } } };</script>` });
   const w = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   w.setDefaultTimeout(8000);
-  const mine = createPlatform(loadConfig({ PIXELFORGE_DATA: join(dir.path, 'looks'), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET, PIXELFORGE_PROJECT_ROOTS: dir.path }, dir.path, { root: join(dir.path, 'shop') }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir.path, 'looks'), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET, TRUEFRAME_PROJECT_ROOTS: dir.path }, dir.path, { root: join(dir.path, 'shop') }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   onTestFinished(async () => { await w.context().close(); await own.close(); await mine.close(); await app.close(); });
   await w.goto(own.loginUrl);
@@ -214,7 +214,7 @@ test('a prototype is played in the page: states, screens, overlays, time and the
   shop.state.pictures = await draw(browser, [frame, ...frame.children, ...Object.values(screens)]);
   const root = join(dir.path, 'played');
   htmlProject(root);
-  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: join(dir.path, 'played-home'), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: shop.url, FIGMA_TOKEN: SECRET }, root, { root }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_HOME: join(dir.path, 'played-home'), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: shop.url, FIGMA_TOKEN: SECRET }, root, { root }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1300, height: 900 }, reducedMotion: 'reduce' })).newPage();
   const eye = await browser.newPage();
@@ -328,7 +328,7 @@ test('what only shows a design on a phone is marked, explained, and can be built
   shop.state.pictures = await draw(browser, [phone]);
   const root = join(dir.path, 'phones');
   htmlProject(root);
-  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: join(dir.path, 'phones-home'), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: shop.url, FIGMA_TOKEN: SECRET }, root, { root }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_HOME: join(dir.path, 'phones-home'), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: shop.url, FIGMA_TOKEN: SECRET }, root, { root }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1300, height: 900 }, reducedMotion: 'reduce' })).newPage();
   w.setDefaultTimeout(6000);
@@ -373,7 +373,7 @@ test('a comparison says what it did not judge', async ({ expect, onTestFinished 
     truth: { css: '.pic { overflow: hidden } .pic img { display: block }', picture: `<img alt="" src="${colour('teal')}">` },
     design: (c) => ({ ...c, children: c.children.map((n) => (n.id === '10:2' ? { ...n, fills: [{ type: 'IMAGE', scaleMode: 'FILL', imageRef: 'photo' }] } : n)) }),
   });
-  const mine = createPlatform(loadConfig({ PIXELFORGE_DATA: h.dir, PIXELFORGE_FIGMA_DESKTOP: 'off' }, dir.path, { root: join(dir.path, 'site') }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_DATA: h.dir, TRUEFRAME_FIGMA_DESKTOP: 'off' }, dir.path, { root: join(dir.path, 'site') }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   w.setDefaultTimeout(6000);
@@ -409,16 +409,16 @@ test.each(['dist', 'dist-dev'])('a browser that is slow to use its new cookie st
   } finally { await slow.context().close(); await own.close(); }
 }, 30_000);
 
-test('it says when PixelForge stops, and when a new link is needed', async ({ expect }) => {
+test('it says when Trueframe stops, and when a new link is needed', async ({ expect }) => {
   const own = await startApi(p, { port: 0, dist: join(dir.path, 'dist') });
   const other = await (await browser.newContext()).newPage();
   await other.goto(own.loginUrl);
   await other.getByRole('heading', { name: 'Overview' }).waitFor();
   const port = Number(new URL(own.loginUrl).port);
   await own.close();
-  await other.getByText('PixelForge is not answering').waitFor({ timeout: 10_000 });
+  await other.getByText('Trueframe is not answering').waitFor({ timeout: 10_000 });
   const again = await startApi(p, { port, dist: join(dir.path, 'dist') });
-  await other.getByText('PixelForge was started again').waitFor({ timeout: 10_000 });
+  await other.getByText('Trueframe was started again').waitFor({ timeout: 10_000 });
   await other.context().close();
   await again.close();
 }, 40_000);
@@ -431,7 +431,7 @@ test('a project is chosen once, keeps its data in its own folder, and another ca
   const props = Array.from({ length: 25 }, (_, i) => `someProperty${i}?: 'first' | 'second' | 'third'`).join('; ');
   writeFileSync(join(large, 'src/All.tsx'), Array.from({ length: 150 }, (_, i) => `export function Part${i}(p: { ${props} }) { return <i />; }`).join('\n'));
   const home = join(dir.path, 'person');
-  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off' }, work, { adopt: true }));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off' }, work, { adopt: true }));
   expect(mine.config.root).toBe(null);
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const w = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
@@ -470,8 +470,8 @@ test('a project is chosen once, keeps its data in its own folder, and another ca
   await w.getByRole('heading', { name: 'Components 150' }).waitFor();
   await w.getByText('The first 100 of 150').waitFor();
   await w.goto(`${own.url}/#/settings/storage`);
-  await w.getByText(join(large, '.pixelforge')).waitFor();
-  expect(existsSync(join(large, '.pixelforge/pixelforge.db'))).toBe(true);
+  await w.getByText(join(large, '.trueframe')).waitFor();
+  expect(existsSync(join(large, '.trueframe/trueframe.db'))).toBe(true);
 
   // Nothing asks for it again.
   await w.goto(`${own.url}/#/runs/new`);
@@ -492,7 +492,7 @@ test('a project is chosen once, keeps its data in its own folder, and another ca
   await w.getByText('Unsaved changes').waitFor();
   await w.getByRole('button', { name: 'Save settings' }).click();
   await w.getByText('Unsaved changes').waitFor({ state: 'detached' });
-  expect(readFileSync(join(large, '.pixelforge/settings.json'), 'utf8')).toContain(join(work, 'notes'));
+  expect(readFileSync(join(large, '.trueframe/settings.json'), 'utf8')).toContain(join(work, 'notes'));
 
   // Another project has its own data and settings. The first one is a click away.
   await w.locator('.which').click();
@@ -501,7 +501,7 @@ test('a project is chosen once, keeps its data in its own folder, and another ca
   await w.keyboard.press('Enter');
   await w.locator('.which').getByText('clients/other').waitFor();
   await w.getByRole('heading', { name: 'Structure' }).waitFor();
-  expect(existsSync(join(second, '.pixelforge/pixelforge.db'))).toBe(true);
+  expect(existsSync(join(second, '.trueframe/trueframe.db'))).toBe(true);
   expect(await w.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((x) => x.effective.projectRoots))).toEqual([second]);
   await w.locator('.which').click();
   await w.getByRole('button', { name: 'large' }).click();
@@ -509,13 +509,13 @@ test('a project is chosen once, keeps its data in its own folder, and another ca
   expect(wrong).toEqual([]);
 
   // Started outside of a project, the next dashboard and agents find the last one.
-  expect(loadConfig({ PIXELFORGE_HOME: home }, work).root).toBe(large);
+  expect(loadConfig({ TRUEFRAME_HOME: home }, work).root).toBe(large);
 }, 60_000);
 
 test('what an agent or an editor changes is shown without asking for it', async ({ expect, onTestFinished }) => {
   const [app, home] = [join(dir.path, 'lively'), join(dir.path, 'lively-home')];
   writeFiles(app, { 'package.json': '{"name":"lively","dependencies":{"react":"19"}}', 'src/Cta.tsx': 'export function Cta(p: { look: string }) { return <button />; }' });
-  const env = { PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET };
+  const env = { TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: SECRET };
   const mine = createPlatform(loadConfig(env, app, { adopt: true }));
   // What an agent has: its own connection to the same data.
   const agent = createPlatform(loadConfig(env, app, { adopt: true }));
@@ -556,11 +556,11 @@ test('what an agent or an editor changes is shown without asking for it', async 
   await links.getByText('which is not in the project any more').waitFor();
   await w.locator('.linked').getByText('Not in the project').waitFor();
   // Settings, but never what someone is typing
-  writeFileSync(join(app, 'pixelforge.config.json'), '{"maxIterations":7}');
+  writeFileSync(join(app, 'trueframe.config.json'), '{"maxIterations":7}');
   await expect.poll(() => most.isDisabled()).toBe(true);
   expect(await most.inputValue()).toBe('7');
   await settings.getByRole('spinbutton', { name: 'Edge similarity' }).fill('0.8');
-  writeFileSync(join(app, 'pixelforge.config.json'), '{"maxIterations":8}');
+  writeFileSync(join(app, 'trueframe.config.json'), '{"maxIterations":8}');
   await settings.waitForTimeout(1200);
   expect(await settings.getByRole('spinbutton', { name: 'Edge similarity' }).inputValue()).toBe('0.8');
   await settings.getByRole('button', { name: 'Discard' }).click();
@@ -578,7 +578,7 @@ test('what an agent does with a design is watched while it does it', async ({ ex
   const mine = createPlatform(loadConfig(m.env, m.shop, { root: m.shop }));
   // The agent has a process of its own. All they share is the data of the project.
   const other = createPlatform(loadConfig(m.env, m.shop));
-  const seat = new AgentSeat(m.env.PIXELFORGE_HOME, { cwd: m.shop, root: m.shop, dataDir: mine.config.dataDir, version: '1' });
+  const seat = new AgentSeat(m.env.TRUEFRAME_HOME, { cwd: m.shop, root: m.shop, dataDir: mine.config.dataDir, version: '1' });
   seat.set({ client: 'claude-code', state: 'ready' });
   other.work.connect({ id: 'seat', owner: process.pid, client: () => 'claude-code' });
   const call = async (tool: string, args: object) => JSON.parse(((await other.work.call(tool, args, () => other.tools.get(tool)!.run(args))).content[0] as { text: string }).text);
@@ -663,7 +663,7 @@ test('every difference is listed, and an agent can be sent to correct one or all
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const w = await context.newPage();
   // Read when an agent is started. Nothing else in this file starts one.
-  const env = { ...m.env, PIXELFORGE_CLAUDE: agent.program };
+  const env = { ...m.env, TRUEFRAME_CLAUDE: agent.program };
   const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
   onTestFinished(async () => { await context.close(); await own.close(); await mine.close(); await m.close(); for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
   w.setDefaultTimeout(15_000);
@@ -722,7 +722,7 @@ test('every difference is listed, and an agent can be sent to correct one or all
   expect(await w.locator('.notice.warn', { hasText: 'The fix was stopped' }).count()).toBe(1);
 
   // Without an agent on this computer, the request can be taken to any other.
-  process.env['PIXELFORGE_CLAUDE'] = 'off';
+  process.env['TRUEFRAME_CLAUDE'] = 'off';
   await w.reload();
   await w.getByRole('button', { name: /^Fix all \d+$/ }).click();
   const request = w.getByRole('dialog');
@@ -865,7 +865,7 @@ test('a whole session, from settings to a decision, without leaving the dashboar
   await page.getByRole('tab', { name: 'Metrics' }).click();
   expect(await page.locator('.inspector').textContent()).toContain('Structural similarity');
 
-  // Someone changed the text. PixelForge must ask before it changes it back.
+  // Someone changed the text. Trueframe must ask before it changes it back.
   const file = join(site, 'product-card.html');
   writeFileSync(file, readFileSync(file, 'utf8').replace('Running shoe', 'Walking boot'));
   const served = await serveFolder(site);

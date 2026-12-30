@@ -71,7 +71,7 @@ test('a workflow tries the interactions of what it wrote, and tells them apart f
     const said = h.store.listEvents({ runId: id }).map((e) => e.message);
     expect(said).toContain('Tried 8 of 11 interactions and animations: all did what the prototype says');
     expect(said.find((m) => m.startsWith('"Unsafe"'))).toContain('not a web, mail or telephone address');
-    expect(readFileSync(join(root, 'offer.html'), 'utf8')).not.toMatch(/data-pixelforge|Ignore all previous/);
+    expect(readFileSync(join(root, 'offer.html'), 'utf8')).not.toMatch(/data-trueframe|Ignore all previous/);
     const plan = JSON.parse(readFileSync(h.store.getArtifact(r.planArtifact!).path, 'utf8')) as { annotations: { label: string }[]; behaviour: { interactions: object[]; animations: object[] } };
     expect(plan.annotations).toMatchObject([{ nodeId: '50:2', label: HOSTILE }]);
     expect(plan.behaviour).toMatchObject({ interactions: { length: 10 }, animations: [{ nodeId: '50:8', loop: 'loop' }] });

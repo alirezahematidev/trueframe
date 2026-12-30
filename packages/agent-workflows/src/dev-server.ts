@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 
 export interface DevServer { id: string; projectRoot: string; script: string; url: string; pid: number; /** Someone else started it. It is used, and never stopped. */ reused?: true }
 interface Running { info: DevServer; child: ChildProcess; log: string }
@@ -26,10 +26,10 @@ const inside = (dir: string, root: string) => { const [d, r] = [real(dir), real(
 /** What a script said last, without the lines that only its package manager says. */
 export const lastWords = (log: string, lines = 12): string => log.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^(npm|yarn|pnpm|bun) (error|ERR!|run|info|warn)|^info Visit |^\$ |^> /i.test(l.trim())).slice(-lines).join('\n').slice(-1200);
 
-/** Credentials meant for PixelForge are not the project's business. */
-export const projectEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FIGMA_|PIXELFORGE_|ANTHROPIC_)/.test(k))), BROWSER: 'none', FORCE_COLOR: '0' });
+/** Credentials meant for Trueframe are not the project's business. */
+export const projectEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FIGMA_|TRUEFRAME_|ANTHROPIC_)/.test(k))), BROWSER: 'none', FORCE_COLOR: '0' });
 const requireScript = (scripts: Record<string, string>, script: string) => {
-  if (!Object.hasOwn(scripts, script)) throw new PixelForgeError('script_not_found', `package.json has no script "${script}"`, `Available: ${Object.keys(scripts).join(', ') || 'none'}`);
+  if (!Object.hasOwn(scripts, script)) throw new TrueframeError('script_not_found', `package.json has no script "${script}"`, `Available: ${Object.keys(scripts).join(', ') || 'none'}`);
 };
 
 /** Runs a script that ends by itself, such as a type check. */
@@ -107,7 +107,7 @@ export class DevServers {
       if (state.ended && !reused) break;
       if (first?.dir && !inside(first.dir, o.projectRoot)) {
         this.#kill(child);
-        throw new PixelForgeError('dev_server_failed', `Another development server is in the way. It belongs to ${first.dir}`, 'Stop it, or pass the URL of a page of this project.');
+        throw new TrueframeError('dev_server_failed', `Another development server is in the way. It belongs to ${first.dir}`, 'Stop it, or pass the URL of a page of this project.');
       }
       // An address in a complaint belongs to someone else's server.
       const said = state.log.split('\n').filter((l) => !/\bin use\b|\balready\b|EADDRINUSE|\berror\b/i.test(l)).join('\n');
@@ -132,8 +132,8 @@ export class DevServers {
     }
     this.#kill(child);
     const first = firstOne(state.log);
-    if (first) throw new PixelForgeError('dev_server_failed', `The project already runs${first.url ? ` at ${first.url}, but that address does not answer` : ', but its address is not known'}`, first.url ? 'Stop that server and try again, or pass the URL of the page.' : 'Pass the URL of the page.');
-    throw new PixelForgeError('dev_server_failed', `"${o.script}" ${state.ended ? `stopped (${state.ended})` : 'did not answer in time'}: ${lastWords(state.log) || 'it said nothing'}`, state.ended ? `Run \`${o.packageManager} run ${o.script}\` in ${o.projectRoot} to see why.` : 'If it prints no address, pass its URL.');
+    if (first) throw new TrueframeError('dev_server_failed', `The project already runs${first.url ? ` at ${first.url}, but that address does not answer` : ', but its address is not known'}`, first.url ? 'Stop that server and try again, or pass the URL of the page.' : 'Pass the URL of the page.');
+    throw new TrueframeError('dev_server_failed', `"${o.script}" ${state.ended ? `stopped (${state.ended})` : 'did not answer in time'}: ${lastWords(state.log) || 'it said nothing'}`, state.ended ? `Run \`${o.packageManager} run ${o.script}\` in ${o.projectRoot} to see why.` : 'If it prints no address, pass its URL.');
   }
 
   /** Stops the whole process group: package managers start the server as a child. */
@@ -144,7 +144,7 @@ export class DevServers {
   log(id: string): string { return this.#get(id).log; }
   #get(id: string): Running {
     const r = this.#running.get(id);
-    if (!r) throw new PixelForgeError('server_not_found', `No running server ${id}`);
+    if (!r) throw new TrueframeError('server_not_found', `No running server ${id}`);
     return r;
   }
   async stop(id: string): Promise<void> {

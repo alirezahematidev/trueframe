@@ -15,7 +15,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -48,7 +48,7 @@
           "type": "string"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -67,7 +67,7 @@
   },
   {
     "name": "design_delete",
-    "description": "Delete a design PixelForge has kept, and what it downloaded of it, when the user asks for it. Nothing changes in Figma.",
+    "description": "Delete a design Trueframe has kept, and what it downloaded of it, when the user asks for it. Nothing changes in Figma.",
     "changesThings": true,
     "inputSchema": {
       "type": "object",
@@ -116,7 +116,7 @@
           "maximum": 9007199254740991
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -159,7 +159,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -198,7 +198,7 @@
           "type": "string"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -245,7 +245,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -298,7 +298,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -341,7 +341,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -378,7 +378,7 @@
           }
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -409,7 +409,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -440,7 +440,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -471,7 +471,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -502,7 +502,7 @@
           "description": "Figma node ID, such as 12:34"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -551,7 +551,7 @@
           "maximum": 80
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -594,7 +594,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -665,7 +665,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -744,7 +744,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -785,7 +785,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -838,7 +838,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -984,7 +984,7 @@
           "maximum": 200
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -1007,7 +1007,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "sessionId": {
@@ -1125,7 +1125,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1192,13 +1192,13 @@
   },
   {
     "name": "implementation_fix_visual_differences",
-    "description": "Correct the page of an earlier comparison: edits only the rules behind each finding, measures again, and undoes what did not help. Its elements must carry data-pixelforge-node.",
+    "description": "Correct the page of an earlier comparison: edits only the rules behind each finding, measures again, and undoes what did not help. Its elements must carry data-trueframe-node.",
     "changesThings": true,
     "inputSchema": {
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "reportId": {
@@ -1235,7 +1235,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1466,7 +1466,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "script": {
@@ -1489,7 +1489,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1622,7 +1622,7 @@
         },
         "keepMarkers": {
           "default": false,
-          "description": "Keep the data-pixelforge-node attributes in the finished code. Set it if you will go on correcting by hand: comparisons then name the exact element. Remove them at the end.",
+          "description": "Keep the data-trueframe-node attributes in the finished code. Set it if you will go on correcting by hand: comparisons then name the exact element. Remove them at the end.",
           "type": "boolean"
         },
         "useModel": {
@@ -1668,7 +1668,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1716,7 +1716,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         }
       },
@@ -1731,7 +1731,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "name": {
@@ -1761,7 +1761,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         }
       },
@@ -1776,7 +1776,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         }
       },
@@ -1791,7 +1791,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         }
       },
@@ -1806,7 +1806,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "name": {
@@ -1836,7 +1836,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1892,7 +1892,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1918,7 +1918,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -1956,7 +1956,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "figmaKey": {
@@ -1977,7 +1977,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "figmaKey": {
@@ -2425,7 +2425,7 @@
       "type": "object",
       "properties": {
         "project": {
-          "description": "Absolute path of the frontend project. Default: the app PixelForge was started in",
+          "description": "Absolute path of the frontend project. Default: the app Trueframe was started in",
           "type": "string"
         },
         "design": {
@@ -2478,7 +2478,7 @@
           "type": "string"
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -2598,7 +2598,7 @@
           ]
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",
@@ -2747,7 +2747,7 @@
           ]
         },
         "provider": {
-          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the PixelForge plugin last sent",
+          "description": "\"desktop\" uses the file open in the Figma app: no token needed, but only names and boxes are known. \"plugin\" uses what the Trueframe plugin last sent",
           "type": "string",
           "enum": [
             "rest",

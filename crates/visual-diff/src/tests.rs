@@ -124,7 +124,7 @@ fn ssim_ranks_structure_loss_below_a_faint_tint() {
 
 #[test]
 fn files_round_trip_and_artifacts_are_written() {
-    let dir = std::env::temp_dir().join(format!("pixelforge-diff-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("trueframe-diff-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut b = canvas(30, 30);
     fill(&mut b, 0, 0, 10, 10, [255, 0, 0]);
@@ -200,7 +200,7 @@ fn shapes_have_the_outline_they_should() {
 
 #[test]
 fn a_sample_shows_the_shape_at_any_size() {
-    let dir = std::env::temp_dir().join(format!("pixelforge-sample-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("trueframe-sample-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Dark on the left, light on the right, once small and once large.
     let path = dir.join("a.png");
@@ -219,7 +219,7 @@ fn a_sample_shows_the_shape_at_any_size() {
 
 #[test]
 fn pictures_are_covered_alike_and_only_their_common_area_is_left_out() {
-    let dir = std::env::temp_dir().join(format!("pixelforge-cover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("trueframe-cover-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let draw = |name: &str, x: u32, c: [u8; 3]| {
         let mut i = canvas(200, 200);

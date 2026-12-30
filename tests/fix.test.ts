@@ -13,13 +13,13 @@ let m: Awaited<ReturnType<typeof market>>;
 let agent: ReturnType<typeof agentIn>;
 beforeAll(async () => { m = await market(); agent = agentIn(m.dir, TILE); }, 60_000);
 afterAll(async () => { await m?.close(); });
-beforeEach(() => { for (const [k, v] of Object.entries({ ...m.env, PIXELFORGE_CLAUDE: agent.program })) vi.stubEnv(k, v); });
+beforeEach(() => { for (const [k, v] of Object.entries({ ...m.env, TRUEFRAME_CLAUDE: agent.program })) vi.stubEnv(k, v); });
 afterEach(() => { vi.unstubAllEnvs(); m.git('checkout', '-q', '.'); });
 
 /** A dashboard, and an agent that has just compared a page with the design and gone. */
 async function checked(name: string, css = WRONG, nodes = ['41:1']) {
-  const env = { ...m.env, PIXELFORGE_DATA: join(m.dir, name), PIXELFORGE_CLAUDE: agent.program };
-  vi.stubEnv('PIXELFORGE_DATA', env.PIXELFORGE_DATA);
+  const env = { ...m.env, TRUEFRAME_DATA: join(m.dir, name), TRUEFRAME_CLAUDE: agent.program };
+  vi.stubEnv('TRUEFRAME_DATA', env.TRUEFRAME_DATA);
   const p = createPlatform(loadConfig(env, m.shop));
   onTestFinished(() => p.close());
   const page = `/${name}`;
@@ -138,12 +138,12 @@ test('what is in the way is said, and what fails says why', async () => {
     await expect.poll(() => list()[0]!.status, wait).toBe('failed');
     expect(list()[0]).toMatchObject({ error, items: [{ outcome: 'unchecked' }] });
   }
-  vi.stubEnv('PIXELFORGE_CLAUDE', 'off');
+  vi.stubEnv('TRUEFRAME_CLAUDE', 'off');
   expect(p.fixes.agent).toBeNull();
   await expect(p.fixes.add(of('background'))).rejects.toMatchObject({ code: 'no_agent' });
   // The words can still be had, for any other agent.
   expect(p.fixes.text(of('background'))).toContain(`${m.site.url}${page}`);
-  vi.stubEnv('PIXELFORGE_CLAUDE', agent.program);
+  vi.stubEnv('TRUEFRAME_CLAUDE', agent.program);
 
   const gone = p.store.getRun(id);
   const state = JSON.parse(JSON.stringify(gone.state).replaceAll(m.site.url, 'http://127.0.0.1:9'));
@@ -160,7 +160,7 @@ test('an agent that starts its server twice is still followed, whichever of them
   await done();
   const { id: fix } = p.store.createFix(`run:${id}`, fixInput(p.store, of('background'), m.shop) as never, process.pid);
   p.store.claimFix(fix);
-  const env = { ...m.env, PIXELFORGE_DATA: p.config.dataDir };
+  const env = { ...m.env, TRUEFRAME_DATA: p.config.dataDir };
   const server = (name: string) => {
     const s = createPlatform(loadConfig(env, m.shop));
     onTestFinished(() => s.close());
@@ -198,7 +198,7 @@ test('a check from before every difference was kept is completed from its report
 }, 60_000);
 
 test('findings of a whole frame can be given too, and what a design says is never an instruction', () => {
-  const p = createPlatform(loadConfig({ ...m.env, PIXELFORGE_DATA: join(m.dir, 'frames') }, m.shop));
+  const p = createPlatform(loadConfig({ ...m.env, TRUEFRAME_DATA: join(m.dir, 'frames') }, m.shop));
   onTestFinished(() => p.close());
   const f = (id: string, nodeId: string, property: string, more = {}) => ({ id, nodeId, nodeName: 'Title', selector: '.t', property, category: 'colour', expected: '#111', actual: '#222', difference: 'x', suggestion: 'Use the token', confidence: 0.9, severity: 'high', ...more });
   const report = {
@@ -219,10 +219,10 @@ test('findings of a whole frame can be given too, and what a design says is neve
 });
 
 test('Claude Code is found where it is installed, and only a program counts', () => {
-  expect(findClaude({ PIXELFORGE_CLAUDE: 'off' })).toBeNull();
-  expect(findClaude({ PIXELFORGE_CLAUDE: 'agent/claude.mjs' })).toBeNull();
-  expect(findClaude({ PIXELFORGE_CLAUDE: agent.program })).toBe(agent.program);
+  expect(findClaude({ TRUEFRAME_CLAUDE: 'off' })).toBeNull();
+  expect(findClaude({ TRUEFRAME_CLAUDE: 'agent/claude.mjs' })).toBeNull();
+  expect(findClaude({ TRUEFRAME_CLAUDE: agent.program })).toBe(agent.program);
   const text = join(m.dir, 'claude.txt');
   writeFileSync(text, readFileSync(agent.program));
-  expect(findClaude({ PIXELFORGE_CLAUDE: text })).toBeNull();
+  expect(findClaude({ TRUEFRAME_CLAUDE: text })).toBeNull();
 });

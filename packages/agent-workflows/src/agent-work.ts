@@ -1,11 +1,11 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import type { DesignSource } from '@pixelforge/design-source';
-import { normalizeNodeId, parseFigmaUrl } from '@pixelforge/figma-rest';
-import { Since, watchProject, type FileChange } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import type { Run, Store } from '@pixelforge/storage';
-import type { ComponentReport } from '@pixelforge/visual-testing';
+import type { DesignSource } from '@trueframe/design-source';
+import { normalizeNodeId, parseFigmaUrl } from '@trueframe/figma-rest';
+import { Since, watchProject, type FileChange } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
+import type { Run, Store } from '@trueframe/storage';
+import type { ComponentReport } from '@trueframe/visual-testing';
 import type { Brief } from './brief.ts';
 import type { FixInput } from './fix.ts';
 import { answerOf, labelOf, type StateCheck } from './link-check.ts';
@@ -86,7 +86,7 @@ export interface AgentWorkDeps {
   /** The project that is meant by an argument, or by none. `null` where there is none. */
   root(project: string | undefined): string | null;
 }
-export interface Who { id: string; owner: number; client(): string | null; /** It was started from the dashboard to correct these differences. */ fix?: string | undefined }
+export interface Who { id: string; owner: number; client(): string | null; /** It was started from the dashboard to correct these differences. */ fix?: string | undefined; /** Told when the agent begins something, or goes on with what was done. */ begins?(run: string, root: string | null): void }
 
 const isJson = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isJson) : []);
@@ -197,7 +197,7 @@ export class AgentWork {
   }
   /** What the agent says about its work. At the end, it hears what was measured, and what was not. */
   async report(a: { step: Tell; says: string; title?: string | undefined; files?: string[] | undefined }): Promise<object> {
-    if (!this.#who) throw new PixelForgeError('no_agent', 'This is for an agent that is connected over MCP');
+    if (!this.#who) throw new TrueframeError('no_agent', 'This is for an agent that is connected over MCP');
     let out: object | undefined;
     await this.#next(async () => {
       const w = this.#here(true);
@@ -226,7 +226,7 @@ export class AgentWork {
         next: open.length || sum.states.some((x) => !x.result || x.stale) ? 'Tell the user this as well: what still differs, what was not checked, and what was changed after its check. Go on with it if they expect it.' : 'Every state was compared after the last change. Tell the user what was checked, and on which page.',
       };
     }, true);
-    if (!out) throw new PixelForgeError('no_work', 'No design was read yet, so there is nothing to report on', 'Read the Figma link with design_read_link first.');
+    if (!out) throw new TrueframeError('no_work', 'No design was read yet, so there is nothing to report on', 'Read the Figma link with design_read_link first.');
     return out;
   }
   async close(): Promise<void> {
@@ -248,7 +248,7 @@ export class AgentWork {
     let run: Run;
     try { run = this.#d.store.getRun(w.id); } catch (e) {
       // Any other fault passes, and the work goes on.
-      if (!(e instanceof PixelForgeError) || e.code !== 'run_not_found') throw e;
+      if (!(e instanceof TrueframeError) || e.code !== 'run_not_found') throw e;
       this.#stop(w);
       this.#work = undefined;
       return undefined;
@@ -307,6 +307,7 @@ export class AgentWork {
       w.since = Since.start(root).then((s) => { state.head = s.head; state.dirty = s.dirty.slice(0, 500); void this.#next(() => { if (this.#here() === w) this.#save(); }); return s; }, (e: Error) => { this.#log(w, 'warning', `Changes in the project cannot be followed: ${e.message}`); return null; });
       this.#follow(w);
     }
+    if (!fix) who.begins?.(id, root);
     return w;
   }
   #reopen(w: Work): void {
@@ -315,6 +316,7 @@ export class AgentWork {
     this.#save('running');
     this.#log(w, 'info', 'Went on with it');
     this.#follow(w);
+    this.#who?.begins?.(w.id, w.root || null);
   }
 
   // ---- calls ----
@@ -567,7 +569,7 @@ function summary(s: Pick<AgentState, 'states' | 'checks' | 'filesAt'>): { states
   return { states, result: worst(states.map((x) => x.result)) };
 }
 
-/** The work of an agent, for those who watch. `null` for a workflow that PixelForge runs itself. */
+/** The work of an agent, for those who watch. `null` for a workflow that Trueframe runs itself. */
 export function agentView(run: Run) {
   if (run.input['mode'] !== 'agent') return null;
   const { owner, agent: _, head: _h, dirty: _d, designId: _i, nodeId: _n, ...s } = run.state as unknown as AgentState;

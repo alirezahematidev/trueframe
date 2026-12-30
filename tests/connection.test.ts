@@ -19,13 +19,13 @@ const until = async <T>(f: () => T | undefined | false, ms = 15_000): Promise<T>
 async function agent(name: string, from = '') {
   const [app, home] = [join(dir.path, name), join(dir.path, `${name}-home`)];
   mkdirSync(app, { recursive: true });
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ name, devDependencies: { pixelforge: '1' } }));
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ name, devDependencies: { trueframe: '1' } }));
   const c = new Client({ name: 'test-agent', version: '1' });
   let changes = 0;
   c.setNotificationHandler(ToolListChangedNotificationSchema, () => { changes++; });
-  const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], stderr: 'ignore', cwd: dir.path, env: { PATH: process.env['PATH'] ?? '', HOME: join(dir.path, 'no-home'), PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_TOOLS: 'all', CLAUDE_PROJECT_DIR: from || app } });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], stderr: 'ignore', cwd: dir.path, env: { PATH: process.env['PATH'] ?? '', HOME: join(dir.path, 'no-home'), TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_TOOLS: 'all', CLAUDE_PROJECT_DIR: from || app } });
   await c.connect(transport);
-  const where = { home, root: app, dataDir: join(app, '.pixelforge') };
+  const where = { home, root: app, dataDir: join(app, '.trueframe') };
   return { c, app, home, where, me: () => listAgents(where)[0], changes: () => changes, inspect: () => c.callTool({ name: 'project_inspect', arguments: { project: app } }) };
 }
 
@@ -44,17 +44,17 @@ describe.concurrent('an agent stays connected', () => {
     await until(() => a.changes() > 0);
     expect((await a.c.listTools()).tools.length).toBeGreaterThan(55);
     // Another app's dashboard neither sees nor disturbs it.
-    expect(listAgents({ home: a.home, root: join(dir.path, 'other'), dataDir: join(dir.path, 'other/.pixelforge') })).toEqual([]);
+    expect(listAgents({ home: a.home, root: join(dir.path, 'other'), dataDir: join(dir.path, 'other/.trueframe') })).toEqual([]);
   });
 
   test('a server that stops is replaced, and a mistake in the settings is explained until it is corrected', async ({ expect, onTestFinished }) => {
     const a = await agent('stopped');
     onTestFinished(() => a.c.close());
-    writeFileSync(join(a.app, 'pixelforge.config.json'), '{ "prot": 1 }');
+    writeFileSync(join(a.app, 'trueframe.config.json'), '{ "prot": 1 }');
     reconnectAgents(a.where);
     await until(() => a.me()?.state === 'failed');
-    await expect(a.inspect()).rejects.toThrow(/pixelforge\.config\.json[\s\S]*prot/);
-    writeFileSync(join(a.app, 'pixelforge.config.json'), '{ "port": 4999 }');
+    await expect(a.inspect()).rejects.toThrow(/trueframe\.config\.json[\s\S]*prot/);
+    writeFileSync(join(a.app, 'trueframe.config.json'), '{ "port": 4999 }');
     // The first try may meet the server that is just failing.
     const r = await a.inspect().catch(() => a.inspect());
     expect(r.isError).toBeFalsy();
@@ -72,8 +72,8 @@ describe.concurrent('an agent stays connected', () => {
     await until(() => a.me()?.root?.endsWith('below'));
     await until(() => a.me()?.state === 'ready');
     expect((await a.inspect()).isError).toBeFalsy();
-    expect(existsSync(join(a.app, '.pixelforge/pixelforge.db'))).toBe(true);
-    expect(existsSync(join(a.home, 'pixelforge.db'))).toBe(true);
+    expect(existsSync(join(a.app, '.trueframe/trueframe.db'))).toBe(true);
+    expect(existsSync(join(a.home, 'trueframe.db'))).toBe(true);
   });
 
   test('nothing is left behind when the agent leaves', async ({ expect }) => {
@@ -84,20 +84,20 @@ describe.concurrent('an agent stays connected', () => {
   });
 });
 
-test('Claude Code is told about PixelForge once, and nothing else in its file changes', () => {
+test('Claude Code is told about Trueframe once, and nothing else in its file changes', () => {
   const app = join(dir.path, 'claude');
   const env = { HOME: join(dir.path, 'claude-home') };
-  mkdirSync(join(app, 'node_modules/pixelforge'), { recursive: true });
+  mkdirSync(join(app, 'node_modules/trueframe'), { recursive: true });
   mkdirSync(env.HOME);
   const file = join(app, '.mcp.json');
   expect(connectClaude(app, { write: true, env })).toEqual({ state: 'not-installed', file });
-  writeFileSync(join(app, 'node_modules/pixelforge/package.json'), '{}');
+  writeFileSync(join(app, 'node_modules/trueframe/package.json'), '{}');
   expect(connectClaude(app, { write: false, env })).toEqual({ state: 'available', file });
   expect(existsSync(file)).toBe(false);
   writeFileSync(file, '{\n\t"mcpServers": { "other": { "command": "x" } },\n\t"more": 1\n}');
   expect(connectClaude(app, { write: true, env })).toEqual({ state: 'added', file });
   const text = readFileSync(file, 'utf8');
-  expect(JSON.parse(text)).toEqual({ mcpServers: { other: { command: 'x' }, pixelforge: { type: 'stdio', command: 'npx', args: ['--no', '--', 'pixelforge', 'mcp'] } }, more: 1 });
+  expect(JSON.parse(text)).toEqual({ mcpServers: { other: { command: 'x' }, trueframe: { type: 'stdio', command: 'npx', args: ['--no', '--', 'trueframe', 'mcp'] } }, more: 1 });
   expect(text).toMatch(/^\{\n\t"mcpServers"/);
   expect(connectClaude(app, { write: true, env })).toEqual({ state: 'present', file });
   expect(readFileSync(file, 'utf8')).toBe(text);
@@ -107,7 +107,7 @@ test('Claude Code is told about PixelForge once, and nothing else in its file ch
   expect(readFileSync(file, 'utf8')).toBe('{ oops');
   // Known to Claude Code from elsewhere.
   writeFileSync(file, '{}');
-  writeFileSync(join(env.HOME, '.claude.json'), JSON.stringify({ projects: { [app]: { mcpServers: { pixelforge: {} } } } }));
+  writeFileSync(join(env.HOME, '.claude.json'), JSON.stringify({ projects: { [app]: { mcpServers: { trueframe: {} } } } }));
   expect(connectClaude(app, { write: true, env })).toMatchObject({ state: 'present', file: expect.stringContaining('.claude.json') });
   expect(readFileSync(file, 'utf8')).toBe('{}');
 });

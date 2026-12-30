@@ -77,7 +77,7 @@ export interface Interaction {
 export interface Motion {
   durationMs: number; loop: 'once' | 'loop' | 'boomerang' | null; transformOrigin: string | null; source: string;
   tracks: { property: string; keyframes: { atMs: number; value: string; easing: Easing }[] }[];
-  /** What Figma animates here that PixelForge cannot express. */
+  /** What Figma animates here that Trueframe cannot express. */
   notRead: string[];
 }
 export interface BehaviourNode { id: string; name: string; type: string; bounds: Rect | null; hidden: boolean; annotations: Annotation[]; interactions: Interaction[]; motion: Motion | null }
@@ -178,12 +178,12 @@ export interface CompareOptions {
 }
 
 /** An error whose message is written for the caller, with a stable code. */
-export class PixelForgeError extends Error {
+export class TrueframeError extends Error {
   readonly code: string;
   readonly hint: string | undefined;
   constructor(code: string, message: string, hint?: string) {
     super(message);
-    this.name = 'PixelForgeError';
+    this.name = 'TrueframeError';
     this.code = code;
     this.hint = hint;
   }

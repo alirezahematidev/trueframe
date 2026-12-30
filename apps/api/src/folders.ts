@@ -1,13 +1,13 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
-import type { Config } from '@pixelforge/platform';
-import { authorizeProject, fullPath } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import type { Config } from '@trueframe/platform';
+import { authorizeProject, fullPath } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
 
 const MAX_FOLDERS = 1000;
 export interface Folder { name: string; path: string; /** Has a package.json. */ project: boolean }
-export interface Listing extends Folder { parent: string | null; /** Lies in a folder PixelForge may use. */ allowed: boolean; /** Holds the home folder, so allowing it would allow nearly everything. */ wide: boolean; folders: Folder[]; total: number; places: { name: string; path: string }[] }
+export interface Listing extends Folder { parent: string | null; /** Lies in a folder Trueframe may use. */ allowed: boolean; /** Holds the home folder, so allowing it would allow nearly everything. */ wide: boolean; folders: Folder[]; total: number; places: { name: string; path: string }[] }
 
 const isFolder = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const describe = (path: string): Folder => ({ name: basename(path) || path, path, project: existsSync(join(path, 'package.json')) });
@@ -21,18 +21,18 @@ export function listFolders(config: Config, wanted: string, near = false): Listi
   const home = homedir();
   const typed = wanted.trim();
   const complete = isAbsolute(typed) || /^~($|[\\/])/.test(typed);
-  if (typed && !complete && !near) throw new PixelForgeError('bad_path', 'Enter the full path');
+  if (typed && !complete && !near) throw new TrueframeError('bad_path', 'Enter the full path');
   let path = complete ? fullPath(typed) : home;
   while (near && !isFolder(path) && dirname(path) !== path) path = dirname(path);
-  if (!existsSync(path)) throw new PixelForgeError('folder_not_found', `There is no folder ${path}`);
-  if (!isFolder(path)) throw new PixelForgeError('not_a_folder', `${path} is a file, not a folder`);
+  if (!existsSync(path)) throw new TrueframeError('folder_not_found', `There is no folder ${path}`);
+  if (!isFolder(path)) throw new TrueframeError('not_a_folder', `${path} is a file, not a folder`);
   let names;
   try {
     names = readdirSync(path, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules' && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name))))).map((e) => e.name);
   } catch (e) {
     const { code } = e as NodeJS.ErrnoException;
     if (code !== 'EACCES' && code !== 'EPERM') throw e;
-    throw new PixelForgeError('folder_not_readable', `This computer does not let PixelForge read ${path}`, process.platform === 'darwin' ? 'Allow it for the app that runs PixelForge, under System Settings > Privacy & Security > Files and Folders.' : undefined);
+    throw new TrueframeError('folder_not_readable', `This computer does not let Trueframe read ${path}`, process.platform === 'darwin' ? 'Allow it for the app that runs Trueframe, under System Settings > Privacy & Security > Files and Folders.' : undefined);
   }
   names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
   let allowed = true;

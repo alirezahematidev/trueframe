@@ -32,6 +32,8 @@
   scrollbar-width: thin;
   accent-color: var(--fill);
 }
+:root[data-editor=light] { color-scheme: light }
+:root[data-editor=dark] { color-scheme: dark }
 :root[data-theme=light] { color-scheme: light }
 :root[data-theme=dark] { color-scheme: dark }
 :root.locked { overflow: hidden }

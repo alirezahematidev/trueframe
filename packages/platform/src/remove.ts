@@ -1,11 +1,11 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DATA_FOLDER as DATA, forgetProject, knownProjects } from './home.ts';
-import { designOf, type RunView } from '@pixelforge/agent-workflows';
-import { snapshotsOf } from '@pixelforge/figma-plugin-bridge';
-import { parseFigmaUrl } from '@pixelforge/figma-rest';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import { Store, type Artifact, type Deleted, type Run } from '@pixelforge/storage';
+import { designOf, type RunView } from '@trueframe/agent-workflows';
+import { snapshotsOf } from '@trueframe/figma-plugin-bridge';
+import { parseFigmaUrl } from '@trueframe/figma-rest';
+import { TrueframeError } from '@trueframe/shared-types';
+import { Store, type Artifact, type Deleted, type Run } from '@trueframe/storage';
 import { forgetTrust } from './config.ts';
 import type { Platform } from './tools.ts';
 
@@ -15,7 +15,7 @@ export interface DesignKey { fileKey: string; nodeId: string | null }
 export function designKey(design: string): DesignKey {
   if (/^https?:/i.test(design.trim())) { const { fileKey, nodeId } = parseFigmaUrl(design); return { fileKey, nodeId }; }
   const m = /^([0-9A-Za-z]+)@[^/]+\/(.+)$/.exec(design);
-  if (!m) throw new PixelForgeError('design_not_found', `${design} is neither a Figma link nor a designId`);
+  if (!m) throw new TrueframeError('design_not_found', `${design} is neither a Figma link nor a designId`);
   return { fileKey: m[1]!, nodeId: m[2] === 'file' ? null : m[2]! };
 }
 const sum = (all: Deleted[]): Deleted => all.reduce((a, b) => ({ records: a.records + b.records, files: a.files + b.files, freedBytes: a.freedBytes + b.freedBytes }), { records: 0, files: 0, freedBytes: 0 });
@@ -46,7 +46,7 @@ export function aboutDesign({ store }: Pick<Parts, 'store'>, design: string): { 
 export async function deleteDesign({ store, workflows, designs }: Parts, design: string, o: { work?: boolean | undefined } = {}): Promise<Deleted> {
   const k = designKey(design);
   const { runs, reports, rest } = workOn(store, k);
-  if (!o.work && runs.some((r) => workflows.isActive(r))) throw new PixelForgeError('design_in_use', 'A workflow is working with this design', 'Wait for it or stop it, then delete the design.');
+  if (!o.work && runs.some((r) => workflows.isActive(r))) throw new TrueframeError('design_in_use', 'A workflow is working with this design', 'Wait for it or stop it, then delete the design.');
   const out: Deleted[] = [];
   if (o.work) for (const r of runs) out.push(await workflows.remove(r.id));
   const shown = new Set(reports.flatMap(shownBy));
@@ -55,17 +55,17 @@ export async function deleteDesign({ store, workflows, designs }: Parts, design:
   const gone = o.work ? [...rest.map((a) => a.id), ...shown] : rest.filter((a) => a.kind !== 'report' && !a.sessionId && !shown.has(a.id)).map((a) => a.id);
   out.push(store.deleteArtifacts([...new Set([...gone, ...snapshots])]), store.deleteDesign(k.fileKey, k.nodeId));
   await designs.forget(k.fileKey, k.nodeId);
-  if (!sum(out).records) throw new PixelForgeError('design_not_found', 'This design was not kept, so there is nothing to delete');
+  if (!sum(out).records) throw new TrueframeError('design_not_found', 'This design was not kept, so there is nothing to delete');
   return sum(out);
 }
 
 // ---- projects ----
-/** What PixelForge itself puts in a project's data folder. Anything else there is not its own to delete. */
-const OWN = ['pixelforge.db', 'pixelforge.db-wal', 'pixelforge.db-shm', 'blobs', 'settings.json', 'credentials.json', 'id', '.gitignore'];
+/** What Trueframe itself puts in a project's data folder. Anything else there is not its own to delete. */
+const OWN = ['trueframe.db', 'trueframe.db-wal', 'trueframe.db-shm', 'blobs', 'settings.json', 'credentials.json', 'id', '.gitignore'];
 /** The data folder of a project, if it has its own and that is a real folder. */
 function ownData(root: string, home: string): string | null {
   const dir = join(root, DATA);
-  if (!existsSync(dir) || !lstatSync(dir).isDirectory() || !existsSync(join(dir, 'pixelforge.db'))) return null;
+  if (!existsSync(dir) || !lstatSync(dir).isDirectory() || !existsSync(join(dir, 'trueframe.db'))) return null;
   return realpathSync(dir) === (existsSync(home) ? realpathSync(home) : resolve(home)) ? null : dir;
 }
 const sizeOf = (path: string): number => { const s = lstatSync(path); return s.isDirectory() ? readdirSync(path).reduce((n, f) => n + sizeOf(join(path, f)), 0) : s.size; };
@@ -99,7 +99,7 @@ const isLive = (r: Run): boolean => { const pid = Number(r.state['owner']); if (
 
 /** Takes a project off the list. With `data`, also deletes its data folder. Its source code and its settings file are never touched. */
 export function deleteProject(root: string, home: string, o: { data: boolean }): { /** What else was in the data folder, and stayed there. */ left: string[] } {
-  if (!knownProjects(home).some((p) => p.root === root) && !ownData(root, home)) throw new PixelForgeError('project_not_found', `${root} is not a project PixelForge knows`);
+  if (!knownProjects(home).some((p) => p.root === root) && !ownData(root, home)) throw new TrueframeError('project_not_found', `${root} is not a project Trueframe knows`);
   let left: string[] = [];
   const dir = o.data ? ownData(root, home) : null;
   if (dir) {

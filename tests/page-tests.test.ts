@@ -7,20 +7,20 @@ import { describe, test } from 'vitest';
 import { writeFiles } from './support/project.ts';
 import { tempDir } from './support/servers.ts';
 
-const main = process.env['PIXELFORGE_BIN'] ?? fileURLToPath(new URL('../apps/cli/src/main.ts', import.meta.url));
+const main = process.env['TRUEFRAME_BIN'] ?? fileURLToPath(new URL('../apps/cli/src/main.ts', import.meta.url));
 const page = (color: string, more = '') => `<!doctype html><title>x</title><body style="margin:0"><div style="width:120px;height:60px;background:${color}"></div>${more}`;
 /** A project of its own for each test, so that they can run side by side. */
 function setup(onTestFinished: (f: () => void) => void) {
   const dir = tempDir();
   onTestFinished(() => dir.remove());
-  const env = (more = {}) => ({ PATH: process.env['PATH'], HOME: process.env['HOME'], PIXELFORGE_DATA: join(dir.path, 'data'), ...more });
+  const env = (more = {}) => ({ PATH: process.env['PATH'], HOME: process.env['HOME'], TRUEFRAME_DATA: join(dir.path, 'data'), ...more });
   return {
     dir, env,
     cli: (args: string[], more = {}) => new Promise<{ code: number; out: string; err: string }>((done) => {
       const child = execFile(process.execPath, [main, 'test', dir.path, ...args], { env: env(more) }, (_, out, err) => done({ code: child.exitCode ?? -1, out, err }));
     }),
-    config: (o: object) => writeFiles(dir.path, { 'pixelforge/tests.json': JSON.stringify(o) }),
-    baselines: () => (existsSync(join(dir.path, 'pixelforge/baselines')) ? readdirSync(join(dir.path, 'pixelforge/baselines'), { recursive: true }).filter((f) => String(f).endsWith('.png')).map(String).sort() : []),
+    config: (o: object) => writeFiles(dir.path, { 'trueframe/tests.json': JSON.stringify(o) }),
+    baselines: () => (existsSync(join(dir.path, 'trueframe/baselines')) ? readdirSync(join(dir.path, 'trueframe/baselines'), { recursive: true }).filter((f) => String(f).endsWith('.png')).map(String).sort() : []),
   };
 }
 
@@ -39,14 +39,14 @@ test('new, approved, unchanged, changed: and only approving touches a baseline',
   writeFiles(dir.path, { 'about.html': page('#dc2626') });
   expect((await cli(['--approve'])).out.match(/^added/gm)).toHaveLength(3);
   expect(baselines()).toHaveLength(3);
-  const before = baselines().map((f) => readFileSync(join(dir.path, 'pixelforge/baselines', f)));
+  const before = baselines().map((f) => readFileSync(join(dir.path, 'trueframe/baselines', f)));
 
   const second = await cli(['--json'], { CI: 'true' });
   expect(second.code).toBe(1);
   const { passed, results, report } = JSON.parse(second.out);
   expect(passed).toBe(false);
   expect(results).toMatchObject([{ name: 'home', status: 'pass' }, { name: 'home', status: 'pass' }, { name: 'about', status: 'fail', visibleDifferencePercent: 11.25 }]);
-  expect(baselines().map((f) => readFileSync(join(dir.path, 'pixelforge/baselines', f)))).toEqual(before);
+  expect(baselines().map((f) => readFileSync(join(dir.path, 'trueframe/baselines', f)))).toEqual(before);
 
   const browser = await chromium.launch();
   const p = await browser.newPage();
@@ -56,11 +56,11 @@ test('new, approved, unchanged, changed: and only approving touches a baseline',
   await browser.close();
 
   expect((await cli(['--only', 'home'])).code).toBe(0);
-  expect((await cli(['--approve', '--only', 'about'])).out).toMatch(/^replaced +pixelforge\/baselines\/about\//);
+  expect((await cli(['--approve', '--only', 'about'])).out).toMatch(/^replaced +trueframe\/baselines\/about\//);
   expect(await cli([])).toMatchObject({ code: 0, out: expect.stringContaining('3 of 3 are the same') });
   expect((await cli(['--approve'])).out).toContain('Nothing to approve');
   // Results are for looking at, not for committing.
-  expect(readFileSync(join(dir.path, 'pixelforge/results/.gitignore'), 'utf8')).toBe('*\n');
+  expect(readFileSync(join(dir.path, 'trueframe/results/.gitignore'), 'utf8')).toBe('*\n');
 }, 60_000);
 
 test('a missing page does not stop the others, and mistakes in the file are explained', async ({ expect, onTestFinished }) => {
@@ -82,7 +82,7 @@ test('a project cannot send the test elsewhere, on the web or on disk', async ({
   config({ url: 'https://example.com', pages: [{ name: 'home', path: '/' }] });
   expect((await cli([])).out).toContain('is not on this machine');
   mkdirSync(join(dir.path, 'elsewhere'));
-  symlinkSync(join(dir.path, 'elsewhere'), join(dir.path, 'pixelforge/baselines'));
+  symlinkSync(join(dir.path, 'elsewhere'), join(dir.path, 'trueframe/baselines'));
   expect(await cli([])).toMatchObject({ code: 2, err: expect.stringContaining('leads somewhere else') });
 });
 

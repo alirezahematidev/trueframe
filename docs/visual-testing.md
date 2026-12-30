@@ -25,7 +25,7 @@ diagnosis. No metric is corrected by it.
 
 ## Nodes
 
-Each node is paired with an element: by `data-pixelforge-node` (confidence 1), else by
+Each node is paired with an element: by `data-trueframe-node` (confidence 1), else by
 its text (0.8 to 0.95), else by position (at most 0.75). Boxes, fonts and styles are then
 compared with the browser's computed values. Position tolerance is 1px, or 2px for text.
 
@@ -42,7 +42,7 @@ the browser draws.
 
 Designs of phone screens are often drawn to look real: a phone stands around the screen, and
 the screen has a status bar with a clock and a battery. None of that belongs to the page. The
-phone draws it, or nobody does. PixelForge recognises these parts, does not build them, and
+phone draws it, or nobody does. Trueframe recognises these parts, does not build them, and
 does not judge a page by them:
 
 | Part | Recognised by its name, or by |
@@ -68,7 +68,7 @@ The report names the areas that were not judged and says how much room was kept.
 
 Two limits:
 
-- A page that was not made by PixelForge and does not use these values starts at the top, and
+- A page that was not made by Trueframe and does not use these values starts at the top, and
   is then compared as it is: too high by the height of the bar.
 - If a frame holds several devices, there is no single screen to build. All of it is built, and
   the plan says which screens you can open instead.

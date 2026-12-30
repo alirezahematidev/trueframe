@@ -1,5 +1,5 @@
-import { chosen, figmaKey, matchComponent, type ComponentCandidate, type ComponentInfo, type ComponentLink, type FigmaInstance } from '@pixelforge/project-analyzer';
-import type { DesignNode, Device } from '@pixelforge/shared-types';
+import { chosen, figmaKey, matchComponent, type ComponentCandidate, type ComponentInfo, type ComponentLink, type FigmaInstance } from '@trueframe/project-analyzer';
+import type { DesignNode, Device } from '@trueframe/shared-types';
 import { fillElement, type Fill, type Scale } from './fill.ts';
 import { isPicture } from './tree.ts';
 

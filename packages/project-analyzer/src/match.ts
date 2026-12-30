@@ -1,4 +1,4 @@
-import type { TokensReport } from '@pixelforge/core-client';
+import type { TokensReport } from '@trueframe/core-client';
 import type { ComponentInfo, Prop } from './components.ts';
 import type { ProjectToken } from './tokens.ts';
 

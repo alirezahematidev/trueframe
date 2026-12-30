@@ -1,4 +1,4 @@
-import type { AgentCheck, PartsCheck } from '@pixelforge/agent-workflows';
+import type { AgentCheck, PartsCheck } from '@trueframe/agent-workflows';
 import { useState, type SyntheticEvent } from 'react';
 
 import { artifactUrl, go, href, tool, useAction, type ApiError } from '../api.ts';

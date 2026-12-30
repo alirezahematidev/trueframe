@@ -7,8 +7,8 @@ import { z } from 'zod';
 
 /** What callers may send, as JSON Schema, from the same definitions the tools check their input with. */
 export async function schemas(): Promise<Record<string, string>> {
-  const data = mkdtempSync(join(tmpdir(), 'pixelforge-schemas-'));
-  const p = createPlatform(loadConfig({ PIXELFORGE_DATA: data, PIXELFORGE_FIGMA_DESKTOP: 'off' }, data));
+  const data = mkdtempSync(join(tmpdir(), 'trueframe-schemas-'));
+  const p = createPlatform(loadConfig({ TRUEFRAME_DATA: data, TRUEFRAME_FIGMA_DESKTOP: 'off' }, data));
   try {
     const tools = [...p.tools.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((t) => {
       const { $schema: _, ...inputSchema } = z.toJSONSchema(z.strictObject(t.shape), { io: 'input' });

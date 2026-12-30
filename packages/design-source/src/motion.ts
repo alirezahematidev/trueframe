@@ -1,4 +1,4 @@
-import type { Easing, Motion } from '@pixelforge/shared-types';
+import type { Easing, Motion } from '@trueframe/shared-types';
 
 type Json = Record<string, unknown>;
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.map(record).filter((x) => x !== null) : []);
@@ -24,7 +24,7 @@ export function readMotion(answer: unknown): Map<string, Motion | Json> {
     const bindings = record(n['keyframeBindings']);
     if (read) out.set(id, { ...read, loop: loop ?? read.loop, transformOrigin: read.transformOrigin ?? origin });
     else if (bindings && Object.values(bindings).some((b) => Array.isArray(record(b)?.['tracks']))) out.set(id, { animations: bindings, loop, transformOrigin: origin, source: 'figma-desktop' });
-    else out.set(id, { durationMs: duration, loop, transformOrigin: origin, source: 'figma-desktop', tracks: [], notRead: ['all of it, because the desktop app describes it in a way PixelForge does not know'] });
+    else out.set(id, { durationMs: duration, loop, transformOrigin: origin, source: 'figma-desktop', tracks: [], notRead: ['all of it, because the desktop app describes it in a way Trueframe does not know'] });
     if (n['textAnimations']) { const m = out.get(id)!; m['notRead' as never] = [...((m as Motion).notRead ?? []), 'the animation of single letters or words'] as never; }
   }
   return out;

@@ -57,7 +57,7 @@ export async function market() {
     dir: dir.path, shop, figma, site, pages, git,
     /** Neither Figma nor the site answers until the returned function is called. */
     hold() { const { promise, resolve } = Promise.withResolvers<void>(); figma.state.hold = promise; return () => { figma.state.hold = null; resolve(); }; },
-    env: { FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_HOME: join(dir.path, 'home') },
+    env: { FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_HOME: join(dir.path, 'home') },
     async close() { await Promise.all([figma.close(), fonts.close(), site.close()]); dir.remove(); },
   };
 }

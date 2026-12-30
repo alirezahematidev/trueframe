@@ -294,7 +294,7 @@ export function asVariables({ named, unnamed }: Naming): Json {
         codeSyntax: /^var\(--/.test(v.name) ? { WEB: v.name } : {},
       }])),
       variableCollections: { unknown: { id: 'unknown', name: '', defaultModeId: 'unknown', modes: [{ modeId: 'unknown', name: '' }] } },
-      pixelforgeUnnamed: Object.fromEntries(unnamed),
+      trueframeUnnamed: Object.fromEntries(unnamed),
     },
   };
 }

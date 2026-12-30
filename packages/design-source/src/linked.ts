@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { CoreClient, GraphClient } from '@pixelforge/core-client';
-import { FigmaApiError, normalizeNodeId, type FigmaClient } from '@pixelforge/figma-rest';
-import type { PixelForgeError, Row } from '@pixelforge/shared-types';
+import type { CoreClient, GraphClient } from '@trueframe/core-client';
+import { FigmaApiError, normalizeNodeId, type FigmaClient } from '@trueframe/figma-rest';
+import type { TrueframeError, Row } from '@trueframe/shared-types';
 
 /** A layer from elsewhere: another place in the file, or the library a component comes from. */
 export interface Linked {
@@ -38,7 +38,7 @@ export class LinkedLayers {
     const out = new Map<string, Linked>();
     const known = this.#known.get(d.id) ?? this.#known.set(d.id, new Map()).get(d.id)!;
     const build = async (graphId: string, path: string) => (await this.#core.buildGraph({ graphId, responsePath: path, ...(d.variablesPath ? { variablesPath: d.variablesPath } : {}) })
-      .catch((e: unknown) => { if ((e as PixelForgeError).code === 'graph_error') return { roots: [] as Row[] }; throw e; })).roots;
+      .catch((e: unknown) => { if ((e as TrueframeError).code === 'graph_error') return { roots: [] as Row[] }; throw e; })).roots;
     const keep = (id: string, e: Entry | null) => { known.set(id, e); if (e) out.set(id, { graph: this.#core.graph(e.graphId), id: e.id, shell: e.shell }); };
 
     let ask: string[] = [];
@@ -107,7 +107,7 @@ export class LinkedLayers {
     } catch (e) {
       if (!(e instanceof FigmaApiError)) throw e;
       const scope = [401, 403].includes(e.status);
-      const why = scope ? 'they are in a library, which this Figma token may not read. A token with library_assets:read, or the PixelForge plugin, can' : `they are in a library: ${e.message}`;
+      const why = scope ? 'they are in a library, which this Figma token may not read. A token with library_assets:read, or the Trueframe plugin, can' : `they are in a library: ${e.message}`;
       if (scope) this.#refused = { rest, until: Date.now() + REFUSED_MS, why };
       outside(why);
     } finally { told(); }

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import { TrueframeError } from '@trueframe/shared-types';
 
 const SKIP = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'target', 'vendor', 'storybook-static']);
 /** Folders that hold nothing written by hand. */
@@ -76,9 +76,9 @@ export const fullPath = (path: string): string => resolve(path.replace(/^~(?=$|[
 /** Resolves a project path, refusing anything outside the folders the user allowed. */
 export function authorizeProject(path: string, allowedRoots: string[]): string {
   const full = fullPath(path);
-  if (!existsSync(full) || !statSync(full).isDirectory()) throw new PixelForgeError('project_not_found', `No such folder: ${full}`);
+  if (!existsSync(full) || !statSync(full).isDirectory()) throw new TrueframeError('project_not_found', `No such folder: ${full}`);
   const real = realpathSync(full);
   const ok = allowedRoots.map(fullPath).some((r) => { if (!existsSync(r)) return false; const a = realpathSync(r); return real === a || real.startsWith(a + sep); });
-  if (!ok) throw new PixelForgeError('project_not_allowed', `${real} is outside the allowed project folders`, 'The user can allow it in the dashboard, under Settings > Permissions, or by adding it to PIXELFORGE_PROJECT_ROOTS.');
+  if (!ok) throw new TrueframeError('project_not_allowed', `${real} is outside the allowed project folders`, 'The user can allow it in the dashboard, under Settings > Permissions, or by adding it to TRUEFRAME_PROJECT_ROOTS.');
   return real;
 }

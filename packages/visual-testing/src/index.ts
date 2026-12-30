@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BrowserRunner, Capture, CaptureOptions, ElementInfo } from '@pixelforge/browser-runner';
-import type { CoreClient } from '@pixelforge/core-client';
-import type { DesignSource, ProviderName } from '@pixelforge/design-source';
-import { PixelForgeError, type Behaviour, type BehaviourCheck, type CompareOptions, type Covers, type DesignNode, type IgnoredArea, type ImageReport, type Rect, type Region } from '@pixelforge/shared-types';
-import type { Artifact, Baseline, Store } from '@pixelforge/storage';
+import type { BrowserRunner, Capture, CaptureOptions, ElementInfo } from '@trueframe/browser-runner';
+import type { CoreClient } from '@trueframe/core-client';
+import type { DesignSource, ProviderName } from '@trueframe/design-source';
+import { TrueframeError, type Behaviour, type BehaviourCheck, type CompareOptions, type Covers, type DesignNode, type IgnoredArea, type ImageReport, type Rect, type Region } from '@trueframe/shared-types';
+import type { Artifact, Baseline, Store } from '@trueframe/storage';
 import { classify, type Classification, type Finding, type Tolerances } from './classify.ts';
 import { compareComponent, type ComponentCheck } from './component.ts';
 import { assign, type Found } from './find.ts';
@@ -187,7 +187,7 @@ export class VisualTester {
   /** Compares a component as it is designed with the one on a running page, whatever that shows at the moment. */
   async checkComponent(o: ComponentCheckInput): Promise<StateCheck> {
     const { checks, missing } = await this.checkStates({ ...o, states: [{ nodeId: o.nodeId, label: '' }] });
-    if (!checks[0]) throw new PixelForgeError('component_not_on_page', missing[0]?.why ?? 'Nothing on this page looks like it', 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
+    if (!checks[0]) throw new TrueframeError('component_not_on_page', missing[0]?.why ?? 'Nothing on this page looks like it', 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
     return checks[0];
   }
 
@@ -206,7 +206,7 @@ export class VisualTester {
     const wanted = read.filter((w) => w.root);
     const others = rivals.filter((w) => w.root);
     const missing: StatesCheck['missing'] = read.filter((w) => !w.root).map((w) => ({ nodeId: w.nodeId, label: w.label, why: 'It is invisible or has no size in the design' }));
-    if (!wanted.length) throw new PixelForgeError('not_comparable', `Node ${o.states[0]?.nodeId} is invisible or has no size`);
+    if (!wanted.length) throw new TrueframeError('not_comparable', `Node ${o.states[0]?.nodeId} is invisible or has no size`);
     const { component, selector } = o;
     const by = component ? 'name' : selector ? 'selector' : 'looks';
     let found: Found[] = [];
@@ -223,10 +223,10 @@ export class VisualTester {
         const shown = elements.filter((e) => e.rect.width >= 1 && e.rect.height >= 1 && (e.text.trim() || e.picture)).map((e) => e.rect);
         const wide = Math.max(...shown.map((r) => r.x + r.width)) - Math.min(...shown.map((r) => r.x));
         const tall = Math.max(...shown.map((r) => r.y + r.height)) - Math.min(...shown.map((r) => r.y));
-        if (shown.length && wide <= width * 1.5 && tall <= height * 1.5) throw new PixelForgeError('page_shows_only_this', 'The page shows nothing but one thing of this size');
+        if (shown.length && wide <= width * 1.5 && tall <= height * 1.5) throw new TrueframeError('page_shows_only_this', 'The page shows nothing but one thing of this size');
       }
       found = assign([...wanted, ...others], elements, pool).slice(0, wanted.length);
-      if (o.nth && wanted.length === 1 && !found[0]!.seen[o.nth - 1]) throw new PixelForgeError('component_not_on_page', `There ${found[0]!.seen.length === 1 ? 'is only one' : `are only ${found[0]!.seen.length}`} of ${component ?? selector ?? 'them'} to choose from on this page`);
+      if (o.nth && wanted.length === 1 && !found[0]!.seen[o.nth - 1]) throw new TrueframeError('component_not_on_page', `There ${found[0]!.seen.length === 1 ? 'is only one' : `are only ${found[0]!.seen.length}`} of ${component ?? selector ?? 'them'} to choose from on this page`);
       chosen = wanted.flatMap((w, i) => { const f = found[i]!; const nth = wanted.length === 1 && o.nth ? o.nth : f.nth; return nth ? [{ w, f, nth }] : []; }).slice(0, o.limit ?? 12);
       return chosen.map((c) => c.f.seen[c.nth - 1]!.e.index);
     });
@@ -277,14 +277,14 @@ export class VisualTester {
       };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
-  #notOnPage(elements: ElementInfo[], component: string | undefined, selector: string | undefined): PixelForgeError {
+  #notOnPage(elements: ElementInfo[], component: string | undefined, selector: string | undefined): TrueframeError {
     const other = 'It may need another address, a click first, or another device.';
-    if (!component) return new PixelForgeError('component_not_on_page', `Nothing visible on this page matches ${selector}`, other);
+    if (!component) return new TrueframeError('component_not_on_page', `Nothing visible on this page matches ${selector}`, other);
     const names = [...new Set(elements.flatMap((e) => e.components?.map((c) => c.name) ?? []))];
-    if (!names.length) return new PixelForgeError('component_not_on_page', 'The page does not say which components drew it', 'That needs the development server of a React, Vue or Svelte app. Or pass a selector.');
+    if (!names.length) return new TrueframeError('component_not_on_page', 'The page does not say which components drew it', 'That needs the development server of a React, Vue or Svelte app. Or pass a selector.');
     const like = (n: string) => n.length > 3 && (n.toLowerCase().includes(component.toLowerCase()) || component.toLowerCase().includes(n.toLowerCase()));
     const near = names.filter(like).slice(0, 8);
-    return new PixelForgeError('component_not_on_page', `No element on this page is drawn by ${component}`, `${near.length ? `Close to that name: ${near.join(', ')}. ` : ''}${other} One that draws several elements side by side needs a selector. The page draws ${names.slice(0, 60).join(', ')}${names.length > 60 ? ', …' : ''}.`);
+    return new TrueframeError('component_not_on_page', `No element on this page is drawn by ${component}`, `${near.length ? `Close to that name: ${near.join(', ')}. ` : ''}${other} One that draws several elements side by side needs a selector. The page draws ${names.slice(0, 60).join(', ')}${names.length > 60 ? ', …' : ''}.`);
   }
 
   async capture(o: CaptureOptions, sessionId?: string): Promise<{ capture: Capture; artifact: Artifact }> {
@@ -350,7 +350,7 @@ export class VisualTester {
     // Round corners and a shadow of the glass are not asked of the page.
     const all = layers.map((n) => (n.node.id === o.nodeId && device.corners ? { ...n, node: { ...n.node, style: { ...n.node.style, cornerRadii: null, effects: n.node.style.effects.filter((e) => e.kind !== 'drop_shadow') } } } : n));
     const frame = all.find((n) => n.node.id === o.nodeId);
-    if (!frame) throw new PixelForgeError('not_comparable', `Node ${o.nodeId} is invisible or has no size`);
+    if (!frame) throw new TrueframeError('not_comparable', `Node ${o.nodeId} is invisible or has no size`);
     const size = frame.region.bounds;
     const scale = o.scale ?? 1;
     // The phone draws its status bar, not the page. The page is told how much room it takes, and nothing there is judged.
@@ -406,7 +406,7 @@ export class VisualTester {
     if (ox || oy) notes.push(`Everything appears shifted by (${ox}, ${oy})px. Diagnosis only: all metrics are measured without correcting it.`);
     if (image.alignment?.likelyDevicePixelRatio) notes.push(`The screenshot is ${image.alignment.likelyDevicePixelRatio}× the reference; check the scale.`);
     if (nodes.some((n) => n.node.warnings.some((w) => w.code === 'partial_source'))) notes.push('The design source reported no styles or text, so typography and styling were not checked.');
-    if (nodes.length > 1 && mapping.mappings.size < nodes.length / 2) notes.push(`Only ${mapping.mappings.size} of ${nodes.length} nodes were found on the page. Tag elements with data-pixelforge-node for a fuller comparison.`);
+    if (nodes.length > 1 && mapping.mappings.size < nodes.length / 2) notes.push(`Only ${mapping.mappings.size} of ${nodes.length} nodes were found on the page. Tag elements with data-trueframe-node for a fuller comparison.`);
 
     const report: FrameReport = {
       createdAt: new Date().toISOString(),
@@ -437,10 +437,10 @@ export class VisualTester {
    * Tries on a page what the prototype of a design says: rests the pointer on things, presses and clicks them,
    * and compares what comes of it with the design. Says for each whether it was there, not only for all.
    */
-  async checkInteractions(o: { designId: string; nodeId: string; capture: FrameCapture; behaviour: Behaviour[]; /** The page is PixelForge's own preview. */ own: boolean; clicks: boolean; sessionId?: string | undefined }): Promise<{ report: InteractionReport; artifact: Artifact }> {
+  async checkInteractions(o: { designId: string; nodeId: string; capture: FrameCapture; behaviour: Behaviour[]; /** The page is Trueframe's own preview. */ own: boolean; clicks: boolean; sessionId?: string | undefined }): Promise<{ report: InteractionReport; artifact: Artifact }> {
     const all = await this.#nodes(o.designId, o.nodeId);
     const frame = all.find((n) => n.node.id === o.nodeId);
-    if (!frame) throw new PixelForgeError('not_comparable', `Node ${o.nodeId} is invisible or has no size`);
+    if (!frame) throw new TrueframeError('not_comparable', `Node ${o.nodeId} is invisible or has no size`);
     const { width, height } = frame.region.bounds;
     // Room to scroll in: what is lower than a window is then out of sight at first.
     const { checks, warnings } = await this.#browser.interact({ ...o.capture, width, height: Math.min(height, 900), behaviour: o.behaviour, reports: o.own, clicks: o.clicks, locate: (elements) => new Map([...mapNodes(all, elements).mappings].map(([id, m]) => [id, m.elements[0]!])) });
@@ -459,7 +459,7 @@ export class VisualTester {
       const [every, device] = await Promise.all([this.#nodes(f.designId, f.nodeId), this.#designs.graph(f.designId).then((g) => g.device(f.nodeId))]);
       const nodes = every.filter((n) => !device.nodeIds.has(n.node.id));
       const size = nodes.find((n) => n.node.id === f.nodeId)?.region.bounds;
-      if (!size) throw new PixelForgeError('not_comparable', `Node ${f.nodeId} is invisible or has no size`);
+      if (!size) throw new TrueframeError('not_comparable', `Node ${f.nodeId} is invisible or has no size`);
       const order = (n: MappedNode) => [Math.round(n.region.bounds.y), n.region.bounds.x] as const;
       const texts = nodes.filter((n) => n.node.typography?.characters.trim()).sort((a, b) => order(a)[0] - order(b)[0] || order(a)[1] - order(b)[1]).map((n) => n.node.typography!.characters.trim());
       return { ...f, width: size.width, height: size.height, texts };
@@ -497,7 +497,7 @@ export class VisualTester {
   /** Stores a capture as a candidate. It is not used until someone approves it. */
   async proposeBaseline(name: string, o: CaptureOptions, note?: string): Promise<Baseline> {
     const { capture, artifact } = await this.capture(o);
-    if (!capture.stable) throw new PixelForgeError('unstable_page', 'The page kept changing while it was captured, so it cannot be a baseline');
+    if (!capture.stable) throw new TrueframeError('unstable_page', 'The page kept changing while it was captured, so it cannot be a baseline');
     return this.#store.proposeBaseline({ name, environment: VisualTester.environmentKey(capture.environment), artifactId: artifact.id, ...(note ? { note } : {}) });
   }
 

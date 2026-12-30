@@ -1,12 +1,12 @@
 {
-  "name": "@pixelforge/project-analyzer",
+  "name": "@trueframe/project-analyzer",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts", "./match": "./src/match.ts" },
   "dependencies": {
-    "@pixelforge/core-client": "workspace:*",
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/core-client": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "oxc-parser": "0.164.0"
   }
 }

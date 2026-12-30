@@ -1,12 +1,12 @@
 {
-  "name": "@pixelforge/figma-plugin-bridge",
+  "name": "@trueframe/figma-plugin-bridge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@pixelforge/shared-types": "workspace:*",
-    "@pixelforge/storage": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
+    "@trueframe/storage": "workspace:*",
     "zod": "^4.6.7"
   }
 }

@@ -1,5 +1,5 @@
-import { figmaKey } from '@pixelforge/project-analyzer/match';
-import type { DesignNode, Page as Paged, Rect, Region, Row } from '@pixelforge/shared-types';
+import { figmaKey } from '@trueframe/project-analyzer/match';
+import type { DesignNode, Page as Paged, Rect, Region, Row } from '@trueframe/shared-types';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { all, artifactUrl, go, href, tool, useAction, useLoad, type Route } from '../api.ts';
@@ -42,7 +42,7 @@ export function DesignPage({ route }: { route: Route }) {
           <Icon name="design" size={24} />
           <h2>Open a design</h2>
           <p>
-            A link to a frame shows its layers, its picture and every value PixelForge read. A link to a file lists its
+            A link to a frame shows its layers, its picture and every value Trueframe read. A link to a file lists its
             pages.
           </p>
           {field}

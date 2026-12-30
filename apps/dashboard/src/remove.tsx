@@ -1,4 +1,4 @@
-import type { aboutDesign, aboutProject, aboutRun } from '@pixelforge/platform';
+import type { aboutDesign, aboutProject, aboutRun } from '@trueframe/platform';
 import { useState, type ReactNode } from 'react';
 
 import { get, post, useAction, useLoad } from './api.ts';
@@ -78,7 +78,7 @@ function Ask({
       const r = await post<{ kept?: string[] }>('/api/remove', body);
       const done = asked.get()?.done;
       asked.set(null);
-      toast(r.kept?.length ? `${said}. Not PixelForge’s, so kept: ${r.kept.join(', ')}` : said);
+      toast(r.kept?.length ? `${said}. Not Trueframe’s, so kept: ${r.kept.join(', ')}` : said);
       done?.();
     });
   return (
@@ -140,7 +140,7 @@ function RemoveRun({ id, name, live }: { id: string; name: string; live: boolean
                   {d.agent
                     ? 'The code, as it is now.'
                     : d.files.length
-                      ? `The code it wrote.${d.undoable ? ' PixelForge can no longer undo it afterwards. To take it back, use “Undo everything” first.' : ''}`
+                      ? `The code it wrote.${d.undoable ? ' Trueframe can no longer undo it afterwards. To take it back, use “Undo everything” first.' : ''}`
                       : 'Your project, as it is now.'}
                   {d.baselines > 0 && ' Pictures that baselines use are kept too.'}
                 </p>
@@ -183,7 +183,7 @@ function RemoveDesign({ id, name }: { id: string; name: string }) {
           <Fate
             goes={
               <p>
-                What PixelForge read and drew of it, in every version{work && made ? `, and ${made} made from it` : ''}.
+                What Trueframe read and drew of it, in every version{work && made ? `, and ${made} made from it` : ''}.
               </p>
             }
             stays={
@@ -220,7 +220,7 @@ const HOW = [
   {
     value: 'data',
     label: 'Delete its data too',
-    detail: 'Everything PixelForge stored about it. This cannot be undone.',
+    detail: 'Everything Trueframe stored about it. This cannot be undone.',
   },
 ] as const;
 function RemoveProject({ root, name }: { root: string; name: string }) {
@@ -258,12 +258,12 @@ function RemoveProject({ root, name }: { root: string; name: string }) {
                     'its settings here',
                     d.keys && 'the keys entered for it',
                   ])}
-                  , {bytes(d.bytes)} in <code>.pixelforge</code>.
+                  , {bytes(d.bytes)} in <code>.trueframe</code>.
                 </p>
               }
               stays={
                 <p>
-                  All of your code, also what PixelForge wrote, and <code>pixelforge.config.json</code>.
+                  All of your code, also what Trueframe wrote, and <code>trueframe.config.json</code>.
                 </p>
               }
             />

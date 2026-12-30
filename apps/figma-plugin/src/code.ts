@@ -1,5 +1,5 @@
 // Runs inside Figma. Reads the selected frame and hands it to ui.html, which sends it to
-// PixelForge on this computer. It never changes the document.
+// Trueframe on this computer. It never changes the document.
 
 type Json = Record<string, unknown>;
 interface SentVariable { id: string; name: string; key: string; variableCollectionId: string; resolvedType: string; valuesByMode: Variable['valuesByMode']; remote: boolean }
@@ -64,7 +64,7 @@ async function addNotesAndMotion(node: SceneNode, document: Json): Promise<{ not
     }
     // Keyframes are new in Figma, and not in every version of it.
     const { animations } = n as unknown as { animations?: Json };
-    if (animations && Object.values(animations).some((a) => (Array.isArray(a) ? a.length : a))) { to['pixelforgeMotion'] = { animations, source: 'plugin' }; found.animated++; }
+    if (animations && Object.values(animations).some((a) => (Array.isArray(a) ? a.length : a))) { to['trueframeMotion'] = { animations, source: 'plugin' }; found.animated++; }
   }
   return found;
 }

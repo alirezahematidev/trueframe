@@ -1,4 +1,4 @@
-//! `pixelforge-core`: newline-delimited JSON over stdio.
+//! `trueframe-core`: newline-delimited JSON over stdio.
 //!
 //! Request `{"id", "method", "params"}`; response `{"id", "result"}` or
 //! `{"id", "error": {"code", "message"}}`. Graphs stay in memory between calls, so a

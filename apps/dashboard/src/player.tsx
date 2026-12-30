@@ -1,4 +1,4 @@
-import type { Scene, ScenePart, Transition } from '@pixelforge/shared-types';
+import type { Scene, ScenePart, Transition } from '@trueframe/shared-types';
 import {
   useCallback,
   useEffect,
@@ -149,7 +149,7 @@ function Running({
           {toolbar}
         </div>
         <Empty icon="hotspot" title="Nothing in this frame reacts or moves">
-          PixelForge read no prototype connection and no animation in it. {unread}
+          Trueframe read no prototype connection and no animation in it. {unread}
         </Empty>
       </div>
     );

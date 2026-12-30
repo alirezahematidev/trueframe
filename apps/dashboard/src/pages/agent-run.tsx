@@ -1,4 +1,4 @@
-import type { AgentCheck, AgentView, CheckItem } from '@pixelforge/agent-workflows';
+import type { AgentCheck, AgentView, CheckItem } from '@trueframe/agent-workflows';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { artifactUrl, go, href, type ApiError } from '../api.ts';

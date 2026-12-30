@@ -1,4 +1,4 @@
-# PixelForge
+# Trueframe
 
 Gives your coding agent what it needs to go from a Figma link to the right change in your app.
 It says what the link is about, finds the code that it belongs to, and measures the result on
@@ -12,16 +12,19 @@ the dashboard. All of them share the same tools and data.
 
 ## Set up
 
-Needs Node 24 or newer, on macOS or Linux. In your app:
+**In VS Code or Cursor**, install the extension [Trueframe](apps/vscode/README.md). It connects your agent by itself,
+needs no Node, and opens the dashboard beside your code when an agent starts to work on a design.
+
+**From the command line**, which is also the way for CI. Needs Node 24 or newer, on macOS or Linux. In your app:
 
 ```sh
-npm install -D pixelforge
+npm install -D trueframe
 npx playwright install --only-shell chromium
-npx pixelforge init         # writes pixelforge.config.json, adds PixelForge to Claude Code, says what is missing
-npx pixelforge dashboard    # to enter your Figma token, and to look at results
+npx trueframe init         # writes trueframe.config.json, adds Trueframe to Claude Code, says what is missing
+npx trueframe dashboard    # to enter your Figma token, and to look at results
 ```
 
-What PixelForge stores about the app goes into `.pixelforge` in its folder, which Git leaves out.
+What Trueframe stores about the app goes into `.trueframe` in its folder, which Git leaves out.
 Started outside an app, the dashboard asks which project to open. You can change it there at
 any time.
 
@@ -35,25 +38,25 @@ There are three ways, and they can be combined:
 | [Plugin](docs/figma-plugin.md) | A selected frame, with its variables and animations | The Figma desktop app, and the dashboard running |
 | Desktop app | Together with a token: names of variables, and animations. Alone: names, boxes and screenshots, so a verdict is `inconclusive` at best. | Figma's own MCP server turned on, and the file open |
 
-Enter the token in the dashboard's settings, or set `FIGMA_TOKEN`. PixelForge never reads
+Enter the token in the dashboard's settings, or set `FIGMA_TOKEN`. Trueframe never reads
 the `.env` of a project it works on.
 
-Figma limits how often it may be asked, per person and plan. PixelForge keeps count for all
+Figma limits how often it may be asked, per person and plan. Trueframe keeps count for all
 your apps and agents together and waits before a limit is reached. Set your plan under
 **Settings › Figma** to use more than the smallest one allows. When Figma still refuses, for
 example because a View seat has used up its month, designs that were read before keep working.
 
 ## Use
 
-**With a coding agent.** `init` adds PixelForge to the app's `.mcp.json`. Start Claude Code in
-the app and approve it once. For other agents, `npx pixelforge connect --print` shows what to
+**With a coding agent.** `init` adds Trueframe to the app's `.mcp.json`. Start Claude Code in
+the app and approve it once. For other agents, `npx trueframe connect --print` shows what to
 add to their settings. Keep your app running, so that results can be checked.
 
 Then paste the link of a feature and say what you want, or let one command go through every
 step:
 
 ```
-/mcp__pixelforge__design https://www.figma.com/design/…?node-id=1-2
+/mcp__trueframe__design https://www.figma.com/design/…?node-id=1-2
 ```
 
 What happens then:
@@ -90,20 +93,20 @@ See [agents](docs/configuration.md#agents).
 **From the command line.**
 
 ```sh
-npx pixelforge run "https://www.figma.com/design/…?node-id=1-2" . --allow write,run
+npx trueframe run "https://www.figma.com/design/…?node-id=1-2" . --allow write,run
 ```
 
 It exits with 0 if the page matches, 1 if it does not or could not be verified, and 2 if
 it failed. `--url http://localhost:3000/page` checks a page that exists instead.
 
-**As a test.** `npx pixelforge test` compares a project's pages with approved pictures that
+**As a test.** `npx trueframe test` compares a project's pages with approved pictures that
 are kept in the project. It works in CI, without Figma. See
 [visual regression tests](docs/regression-tests.md).
 
-**Your own components.** PixelForge reuses a component of your app where a Figma component
+**Your own components.** Trueframe reuses a component of your app where a Figma component
 has the same name and props. For the rest, open **Project › Link components**. There you say
 which component stands for which, and where each property goes. If the names say nothing,
-give a page of your running app: PixelForge shows the components on it that look like the
+give a page of your running app: Trueframe shows the components on it that look like the
 one in Figma, side by side, and you choose. The links hold in every Figma file that uses the
 same component, and are used by agents too.
 
@@ -121,14 +124,14 @@ play the prototype, slowly if you like. Notes of the designers are shown beside 
 **Code like the rest of your app.** A new component goes next to the ones about the same
 subject, and follows their file names, quotes, imports and styling. If you allow `run`, your
 own formatter tidies it and your `typecheck` script checks it. A component that the check
-refuses is replaced by plain markup, and the run says so. While it works, PixelForge marks
-elements with `data-pixelforge-node`, and takes the marks out at the end. Keep them
+refuses is replaced by plain markup, and the run says so. While it works, Trueframe marks
+elements with `data-trueframe-node`, and takes the marks out at the end. Keep them
 (`keepMarkers`) if you want to have the same code corrected again later.
 
 ## What it may do
 
 Everything that changes something is off until you allow it, in the settings or with
-`PIXELFORGE_PERMISSIONS`:
+`TRUEFRAME_PERMISSIONS`:
 
 | Permission | Allows |
 | --- | --- |
@@ -143,11 +146,11 @@ design facts, screenshots and source code may be sent to it, and what a run may 
 
 ## Settings
 
-`pixelforge.config.json` in your app holds what everyone who works on it should have:
+`trueframe.config.json` in your app holds what everyone who works on it should have:
 
 ```json
 {
-  "$schema": "./node_modules/pixelforge/schemas/config.schema.json",
+  "$schema": "./node_modules/trueframe/schemas/config.schema.json",
   "port": 4777,
   "browser": { "colorScheme": "light" },
   "criteria": { "maxVisibleDifferencePercent": 0.5 },
@@ -171,8 +174,8 @@ pnpm build:dashboard
 node apps/cli/src/main.ts doctor                   # says what is missing
 ```
 
-Then `node /path/to/pixelforge/apps/cli/src/main.ts dashboard`, run inside your app, does
-what `npx pixelforge dashboard` does. Run in the folder of the sources, it asks for your project. The sources also read a `.env` file in their own folder.
+Then `node /path/to/trueframe/apps/cli/src/main.ts dashboard`, run inside your app, does
+what `npx trueframe dashboard` does. Run in the folder of the sources, it asks for your project. The sources also read a `.env` file in their own folder.
 
 ## More
 
@@ -180,5 +183,6 @@ what `npx pixelforge dashboard` does. Run in the folder of the sources, it asks 
 - [How a comparison is judged](docs/visual-testing.md)
 - [Notes, prototypes and animations](docs/prototypes.md)
 - [What is built, what was verified, and known limits](docs/status.md)
+- [The extension for editors](apps/vscode/README.md)
 - [How the code is organised, and how to work on it](docs/development.md)
 - [Benchmarks](benchmarks/README.md)

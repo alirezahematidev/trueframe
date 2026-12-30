@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { PixelForgeError, type BehaviourCheck, type Rect } from '@pixelforge/shared-types';
+import { TrueframeError, type BehaviourCheck, type Rect } from '@trueframe/shared-types';
 import { chromium, devices, firefox, webkit, type Browser, type BrowserType, type JSHandle, type Page } from 'playwright';
 import { checkInteractions, type InteractionOptions } from './interactions.ts';
 import { collectElements, STYLE_PROPERTIES, type ElementInfo } from './snapshot.ts';
@@ -68,10 +68,10 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function assertAllowedUrl(raw: string, allowedHosts: string[] = []): URL {
   let u: URL;
-  try { u = new URL(raw); } catch { throw new PixelForgeError('invalid_url', `Not a URL: ${raw}`); }
-  if (!['http:', 'https:'].includes(u.protocol)) throw new PixelForgeError('blocked_url', `Only http and https pages can be captured, not ${u.protocol}`, 'Serve the page locally first.');
+  try { u = new URL(raw); } catch { throw new TrueframeError('invalid_url', `Not a URL: ${raw}`); }
+  if (!['http:', 'https:'].includes(u.protocol)) throw new TrueframeError('blocked_url', `Only http and https pages can be captured, not ${u.protocol}`, 'Serve the page locally first.');
   if (!LOOPBACK.has(u.hostname) && !u.hostname.endsWith('.localhost') && !allowedHosts.includes(u.host)) {
-    throw new PixelForgeError('blocked_url', `${u.host} is not on this machine`, 'Add it to PIXELFORGE_ALLOWED_HOSTS to allow it.');
+    throw new TrueframeError('blocked_url', `${u.host} is not on this machine`, 'Add it to TRUEFRAME_ALLOWED_HOSTS to allow it.');
   }
   return u;
 }
@@ -107,7 +107,7 @@ export class BrowserRunner {
         return x;
       }, (e: Error) => {
         this.#browsers.delete(name);
-        throw new PixelForgeError('browser_unavailable', `Could not start ${name}: ${e.message.split('\n')[0]}`, `Run \`npx playwright install ${name}\`.`);
+        throw new TrueframeError('browser_unavailable', `Could not start ${name}: ${e.message.split('\n')[0]}`, `Run \`npx playwright install ${name}\`.`);
       });
       this.#browsers.set(name, b);
     }
@@ -156,11 +156,11 @@ export class BrowserRunner {
       try {
         status = (await page.goto(o.url, { waitUntil: 'load', timeout }))?.status();
       } catch (e) {
-        throw new PixelForgeError('page_load_failed', `Could not open ${o.url}: ${(e as Error).message.split('\n')[0]}`, 'Is the development server running?');
+        throw new TrueframeError('page_load_failed', `Could not open ${o.url}: ${(e as Error).message.split('\n')[0]}`, 'Is the development server running?');
       }
       // A redirect must not lead somewhere the caller was not allowed to go.
       assertAllowedUrl(page.url(), o.allowedHosts);
-      if (status !== undefined && status >= 400) throw new PixelForgeError('page_load_failed', `${o.url} answered HTTP ${status}`);
+      if (status !== undefined && status >= 400) throw new TrueframeError('page_load_failed', `${o.url} answered HTTP ${status}`);
 
       // Pages with polling or live reload never go idle; that alone is no problem.
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => warnings.push('The network never went idle; content may still have been loading.'));
@@ -168,7 +168,7 @@ export class BrowserRunner {
         if (!s) continue;
         await page.waitForSelector(s, { state: 'visible' }).catch(async () => {
           const shows = await page.evaluate(() => (document.querySelector('nextjs-portal')?.shadowRoot?.querySelector('[data-nextjs-dialog]') as HTMLElement | null ?? document.body).innerText.replace(/\s+/g, ' ').trim().slice(0, 200)).catch(() => '');
-          throw new PixelForgeError('selector_not_found', `Nothing visible matches ${s} on ${page.url()}. The page shows ${shows ? `"${shows}"` : 'nothing'}${consoleErrors[0] ? ` and reports: ${consoleErrors[0].split('\n')[0]!.slice(0, 300)}` : ''}`);
+          throw new TrueframeError('selector_not_found', `Nothing visible matches ${s} on ${page.url()}. The page shows ${shows ? `"${shows}"` : 'nothing'}${consoleErrors[0] ? ` and reports: ${consoleErrors[0].split('\n')[0]!.slice(0, 300)}` : ''}`);
         });
       }
       if (o.scrollY) await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), o.scrollY);
@@ -221,7 +221,7 @@ export class BrowserRunner {
       const { offset, ...clip } = o.fullPage && !o.rootSelector ? await page.evaluate(() => { const d = document.documentElement; return { x: 0, y: 0, width: Math.max(innerWidth, d.scrollWidth), height: Math.min(6000, Math.max(innerHeight, d.scrollHeight)), offset: { x: 0, y: 0 } }; }) : await this.#area(page, o, viewport);
       const mask = (o.mask ?? []).map((s) => page.locator(s));
       for (const [i, m] of mask.entries()) {
-        const n = await m.count().catch(() => { throw new PixelForgeError('bad_selector', `${o.mask![i]} is not a selector`); });
+        const n = await m.count().catch(() => { throw new TrueframeError('bad_selector', `${o.mask![i]} is not a selector`); });
         // Otherwise a renamed class would quietly bring the changing part back.
         if (!n) warnings.push(`Nothing on the page matches ${o.mask![i]}, so nothing was covered there.`);
       }
@@ -241,7 +241,7 @@ export class BrowserRunner {
    */
   async captureElement(o: ElementCaptureOptions, pick: (all: ElementInfo[], among: number[]) => number): Promise<ElementCapture> {
     const [one] = await this.captureElements(o, (all, among) => [pick(all, among)]);
-    if (!one) throw new PixelForgeError('selector_not_found', 'The element went away, or is outside of what the window can show');
+    if (!one) throw new TrueframeError('selector_not_found', 'The element went away, or is outside of what the window can show');
     return one;
   }
 
@@ -251,7 +251,7 @@ export class BrowserRunner {
     return this.#visit(o, false, async ({ page, browser, env, fixedTime, viewport, consoleErrors, failedRequests, warnings }) => {
       if (o.click?.length) await this.#keepIn(page, o);
       for (const s of o.click ?? []) {
-        await page.locator(s).first().click({ timeout: 5000 }).catch((e: Error) => { throw new PixelForgeError('not_clickable', `${s} could not be pressed: ${e.message.split('\n')[0]}`, 'Give a selector of something visible, or an address where the page is in that state already.'); });
+        await page.locator(s).first().click({ timeout: 5000 }).catch((e: Error) => { throw new TrueframeError('not_clickable', `${s} could not be pressed: ${e.message.split('\n')[0]}`, 'Give a selector of something visible, or an address where the page is in that state already.'); });
         await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
         await page.waitForTimeout(400);
       }
@@ -288,7 +288,7 @@ export class BrowserRunner {
         const among = o.among ? await this.#indexes(page, o.among) : [];
         const roots = pick(all.elements, among).map((i) => all.elements[i]!);
         // Reading one of them numbers the elements anew, so all are taken hold of first.
-        const held = await Promise.all(roots.map((r) => page.evaluateHandle((i) => (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge[i]!, r.index)));
+        const held = await Promise.all(roots.map((r) => page.evaluateHandle((i) => (globalThis as unknown as { __trueframe: Element[] }).__trueframe[i]!, r.index)));
         const shots: (ElementCapture | null)[] = [];
         for (const [i, root] of roots.entries()) shots.push(await shoot(root, held[i]!));
         if (shots.some((x) => !x) && !again) continue;
@@ -300,7 +300,7 @@ export class BrowserRunner {
 
   /** Which of the elements that were last read a selector finds. */
   #indexes(page: Page, selector: string): Promise<number[]> {
-    return page.evaluate((s) => (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge.flatMap((e, i) => (e.matches(s) ? [i] : [])), selector).catch(() => { throw new PixelForgeError('bad_selector', `${selector} is not a selector`); });
+    return page.evaluate((s) => (globalThis as unknown as { __trueframe: Element[] }).__trueframe.flatMap((e, i) => (e.matches(s) ? [i] : [])), selector).catch(() => { throw new TrueframeError('bad_selector', `${selector} is not a selector`); });
   }
 
   /** What is pressed may lead anywhere. Only where the caller was allowed to go is followed. */
@@ -330,7 +330,7 @@ export class BrowserRunner {
 
   async #read(page: Page, name: BrowserName, root: string | JSHandle<Element> | null, components: boolean, warnings: string[], fonts = true): Promise<{ elements: ElementInfo[]; documentSize: Capture['documentSize'] }> {
     const snap = await page.evaluate(collectElements, { root, props: STYLE_PROPERTIES, limit: 5000, components });
-    if (!snap) throw new PixelForgeError('selector_not_found', `${typeof root === 'string' ? root : 'The element'} disappeared while capturing`);
+    if (!snap) throw new TrueframeError('selector_not_found', `${typeof root === 'string' ? root : 'The element'} disappeared while capturing`);
     if (snap.truncated) warnings.push('The page has more than 5000 elements; the rest were not inspected.');
     const elements: ElementInfo[] = snap.elements.map((e) => ({ ...e, renderedFonts: [] }));
     if (fonts && name === 'chromium') await this.#fonts(page, elements);
@@ -349,7 +349,7 @@ export class BrowserRunner {
     const loc = page.locator(o.rootSelector).first();
     await loc.scrollIntoViewIfNeeded();
     const b = await loc.boundingBox();
-    if (!b) throw new PixelForgeError('selector_not_found', `${o.rootSelector} has no box to capture`);
+    if (!b) throw new TrueframeError('selector_not_found', `${o.rootSelector} has no box to capture`);
     // Same rounding for origin and size, so a fractional origin cannot add a row of pixels.
     const [x, y] = [Math.round(b.x), Math.round(b.y)];
     return { x, y, width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)), offset: { x: b.x - x, y: b.y - y } };
@@ -363,7 +363,7 @@ export class BrowserRunner {
       await cdp.send('CSS.enable');
       await cdp.send('DOM.getDocument', { depth: 0 });
       for (const e of elements.filter((x) => x.text).slice(0, 500)) {
-        const { result } = await cdp.send('Runtime.evaluate', { expression: `globalThis.__pixelforge[${e.index}]` });
+        const { result } = await cdp.send('Runtime.evaluate', { expression: `globalThis.__trueframe[${e.index}]` });
         if (!result.objectId) continue;
         const { nodeId } = await cdp.send('DOM.requestNode', { objectId: result.objectId });
         if (!nodeId) continue;

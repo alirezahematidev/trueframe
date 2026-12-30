@@ -1,6 +1,6 @@
-import type { CaptureOptions } from '@pixelforge/browser-runner';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import type { ComponentReport, ImageRule, StateCheck, StatesCheck, VisualTester } from '@pixelforge/visual-testing';
+import type { CaptureOptions } from '@trueframe/browser-runner';
+import { TrueframeError } from '@trueframe/shared-types';
+import type { ComponentReport, ImageRule, StateCheck, StatesCheck, VisualTester } from '@trueframe/visual-testing';
 import { isPhone, type Brief, type Shown } from './brief.ts';
 
 /** Windows that people use. */
@@ -28,7 +28,7 @@ export const labelOf = (s: Shown): string => s.label ?? (Object.entries(s.proper
 export function statesOf(b: Brief, about?: string): { states: LinkState[]; more: number; understood: { words: string[]; kept: number; of: number } | null; /** What the words left out. */ rivals: LinkState[] } {
   if (b.kind === 'screens') {
     const screens = b.panels.flatMap((p) => p.shows).slice(0, 12).map((s) => `${s.nodeId} (${labelOf(s)})`);
-    throw new PixelForgeError('not_one_state', `"${b.name}" shows several screens, and a page shows one at a time`, `Compare one of them: ${screens.join(', ')}.`);
+    throw new TrueframeError('not_one_state', `"${b.name}" shows several screens, and a page shows one at a time`, `Compare one of them: ${screens.join(', ')}.`);
   }
   const shown = b.kind === 'sheet' || b.kind === 'variants' ? b.panels.flatMap((p) => p.shows.map((x) => ({ x, title: p.title ?? '' }))) : [];
   if (!shown.length) return { states: [{ nodeId: b.nodeId, label: b.name, group: null }], more: 0, understood: null, rivals: [] };

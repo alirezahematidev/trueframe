@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { AgentSeat } from '@pixelforge/platform/agents';
-import { dataDirOf, findRoot, homeOf, projectDir, VERSION } from '@pixelforge/platform/home';
-import { lines } from '@pixelforge/shared-types/lines';
+import { AgentSeat } from '@trueframe/platform/agents';
+import { AS_NODE, dataDirOf, findRoot, homeOf, projectDir, VERSION } from '@trueframe/platform/home';
+import { lines } from '@trueframe/shared-types/lines';
 
-interface Message { id?: string | number; method?: string; params?: { clientInfo?: { name?: unknown }; requestId?: string | number }; result?: unknown; error?: unknown }
+interface Message { id?: string | number; method?: string; params?: { clientInfo?: { name?: unknown }; requestId?: string | number; arguments?: { design?: unknown } }; result?: unknown; error?: unknown }
 /** Two failures closer together than this are one that would repeat. */
 const AGAIN_MS = 10_000;
 
@@ -14,7 +14,10 @@ const AGAIN_MS = 10_000;
 export async function front(args: string[]): Promise<void> {
   const { env } = process;
   const cwd = projectDir(env);
-  const about = () => { const root = findRoot(cwd, env); return { root, dataDir: dataDirOf(env, root) }; };
+  /** Set by an editor: the app gets its folder when a design is first worked on, and not before. */
+  let adopts = env['TRUEFRAME_ADOPT'] === '1';
+  let adopted = false;
+  const about = () => { const root = findRoot(cwd, env, adopted); return { root, dataDir: dataDirOf(env, root) }; };
   const seat = new AgentSeat(homeOf(env), { cwd, version: VERSION, ...about() });
 
   let child: ChildProcess | undefined;
@@ -32,19 +35,21 @@ export async function front(args: string[]): Promise<void> {
   const open = new Set<string | number>();
   /** What the agent sent while no server could take it. */
   let waiting: Buffer[] = [];
+  /** Set while what the agent sends has to wait for the next server. */
+  let holding = false;
 
   const toAgent = (line: Buffer | string) => process.stdout.write(typeof line === 'string' ? `${line}\n` : Buffer.concat([line, Buffer.from('\n')]));
-  const toServer = (line: Buffer) => { if (up && child?.stdin?.writable) child.stdin.write(Buffer.concat([line, Buffer.from('\n')])); else waiting.push(line); };
+  const toServer = (line: Buffer) => { if (up && !holding && child?.stdin?.writable) child.stdin.write(Buffer.concat([line, Buffer.from('\n')])); else waiting.push(line); };
   const refuse = (id: string | number, message: string) => toAgent(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } }));
 
   function start(): void {
     // The next server goes on with the work of this agent.
-    const own = spawn(process.execPath, args, { env: { ...env, PIXELFORGE_AGENT: seat.id }, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    const own = spawn(process.execPath, adopted ? [...args, '--adopt'] : args, { env: { ...env, ...AS_NODE, TRUEFRAME_AGENT: seat.id }, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
     child = own;
     said = '';
     own.stderr!.on('data', (d: Buffer) => { said = (said + d.toString()).slice(-2000); process.stderr.write(d); });
     own.stdin!.on('error', () => { /* it has stopped; "exit" says so */ });
-    const id = `pixelforge-front-${++replay}`;
+    const id = `trueframe-front-${++replay}`;
     const flush = () => { up = true; const w = waiting; waiting = []; for (const l of w) toServer(l); };
     lines(own.stdout!, (line) => {
       let m: Message;
@@ -63,6 +68,7 @@ export async function front(args: string[]): Promise<void> {
       }
       toAgent(line);
     });
+    own.on('message', (m: { work?: { run: string; root: string | null } }) => { if (m.work) seat.set({ work: { ...m.work, at: new Date().toISOString() } }); });
     own.on('exit', () => { if (child === own) stopped(); });
     own.on('error', (e) => { said ||= e.message; if (child === own) stopped(); });
     if (hello && greeted) {
@@ -76,7 +82,7 @@ export async function front(args: string[]): Promise<void> {
     up = false;
     if (closing) return;
     const why = said.trim().split('\n').slice(-3).join(' ') || 'It gave no reason.';
-    for (const id of open) refuse(id, `PixelForge stopped unexpectedly: ${why}`);
+    for (const id of open) refuse(id, `Trueframe stopped unexpectedly: ${why}`);
     open.clear();
     waiting = [];
     seat.set({ state: 'failed', error: why });
@@ -106,7 +112,7 @@ export async function front(args: string[]): Promise<void> {
     const c = child;
     if (!c?.connected) { done(false); return; }
     const t = setTimeout(() => { c.off('message', on); done(true); }, 2000);
-    const on = (m: unknown) => { clearTimeout(t); c.off('message', on); done((m as { busy: boolean }).busy); };
+    const on = (m: { busy?: boolean }) => { if (m.busy === undefined) return; clearTimeout(t); c.off('message', on); done(m.busy); };
     c.on('message', on);
     c.send('busy?');
   });
@@ -118,6 +124,19 @@ export async function front(args: string[]): Promise<void> {
     looking = true;
     void busy().then(async (b) => { if (!b && !open.size) { wanted = false; await anew(); } }).finally(() => { looking = false; });
   }, 500);
+
+  /** The next server has the folder of the app. What was asked before is answered first, and what comes meanwhile waits. */
+  async function adopt(): Promise<void> {
+    holding = true;
+    const before = [...open];
+    while (!closing && (looking || before.some((id) => open.has(id)))) await new Promise((r) => setTimeout(r, 30));
+    looking = true;
+    adopted = true;
+    const started = anew();
+    holding = false;
+    await started;
+    looking = false;
+  }
 
   async function end(code: number): Promise<void> {
     if (closing) return;
@@ -138,6 +157,10 @@ export async function front(args: string[]): Promise<void> {
     } else if (m.method === 'notifications/initialized') ready = line;
     // Nothing is answered to a request that was cancelled.
     else if (m.method === 'notifications/cancelled' && m.params?.requestId !== undefined) open.delete(m.params.requestId);
+    if (adopts && m.method === 'tools/call' && typeof m.params?.arguments?.design === 'string') {
+      adopts = false;
+      if (!findRoot(cwd, env) && findRoot(cwd, env, true)) void adopt();
+    }
     if (m.method && m.id !== undefined) open.add(m.id);
     toServer(line);
     if (!child && !looking) start();

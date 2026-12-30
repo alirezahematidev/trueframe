@@ -18,7 +18,7 @@ afterAll(async () => { await m?.close(); });
 
 /** An agent in the same process, with data of its own. */
 function inside(name: string) {
-  const p = createPlatform(loadConfig({ ...m.env, PIXELFORGE_DATA: join(m.dir, name) }, m.shop));
+  const p = createPlatform(loadConfig({ ...m.env, TRUEFRAME_DATA: join(m.dir, name) }, m.shop));
   onTestFinished(() => p.close());
   p.work.connect({ id: name, owner: process.pid, client: () => 'some-agent' });
   const call = async (tool: string, args: object) => { const r = await p.work.call(tool, args, () => p.tools.get(tool)!.run(args)); const t = r.content[0]!; return { failed: !!r.isError, body: JSON.parse(t.type === 'text' ? t.text : '{}') }; };
@@ -31,7 +31,7 @@ test('from a link to a checked change, everything an agent does is one workflow 
   const data = join(m.dir, 'protocol');
   const before = readFileSync(join(m.shop, TILE), 'utf8');
   const c = new Client({ name: 'some-agent', version: '1' });
-  const transport = new StdioClientTransport({ command: process.execPath, args: [main], cwd: m.shop, stderr: 'ignore', env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...m.env, PIXELFORGE_DATA: data } });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [main], cwd: m.shop, stderr: 'ignore', env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...m.env, TRUEFRAME_DATA: data } });
   await c.connect(transport);
   onTestFinished(async () => { await c.close(); store.close(); writeFileSync(join(m.shop, TILE), before); });
   // As the dashboard reads it: another process, with the same data.
@@ -74,7 +74,7 @@ test('from a link to a checked change, everything an agent does is one workflow 
   expect([first!.pictures!.reference, first!.pictures!.actual].map((id) => store.getArtifact(id).sessionId)).toEqual([run().sessionId, run().sessionId]);
 
   // Its server starts anew, as when the project is opened in the dashboard. The work goes on.
-  const where = { home: m.env.PIXELFORGE_HOME, root: null, dataDir: data };
+  const where = { home: m.env.TRUEFRAME_HOME, root: null, dataDir: data };
   const since = listAgents(where)[0]!.connectedAt;
   reconnectAgents(where);
   await expect.poll(() => listAgents(where)[0]?.state === 'ready' && listAgents(where)[0]!.connectedAt !== since, wait).toBe(true);
@@ -152,7 +152,7 @@ test('it does not stand in the way of anything else', async () => {
   expect(() => p.workflows.resume(runId)).toThrow('only the agent');
   expect(p.store.getRun(runId)).toMatchObject({ status: 'running', cancelRequested: false });
   expect(await tool('implementation_list_workflows', {})).toMatchObject([{ runId, by: 'agent' }]);
-  // A workflow of PixelForge starts in the same project, although the agent is at work there.
+  // A workflow of Trueframe starts in the same project, although the agent is at work there.
   const own = p.workflows.start({ design: LINK, project: m.shop, mode: 'existing', url: 'http://127.0.0.1:9/' });
   await p.workflows.wait(own.id, 20_000);
   expect(p.store.getRun(own.id).status).toBe('failed');

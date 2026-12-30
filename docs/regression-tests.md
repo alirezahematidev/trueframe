@@ -1,11 +1,11 @@
 # Visual regression tests
 
-`pixelforge test` compares pages of a project with approved pictures of them, the
+`trueframe test` compares pages of a project with approved pictures of them, the
 baselines. It needs neither Figma nor an account, so it suits CI.
 
 ## Set up
 
-Create `pixelforge/tests.json` in the project:
+Create `trueframe/tests.json` in the project:
 
 ```json
 {
@@ -27,9 +27,9 @@ HTML project needs neither. Every setting is described in
 [tests.schema.json](../schemas/tests.schema.json).
 
 ```sh
-npx pixelforge test              # the first time, every page is "new"
-npx pixelforge test --approve    # after looking at pixelforge/results/index.html
-git add pixelforge
+npx trueframe test              # the first time, every page is "new"
+npx trueframe test --approve    # after looking at trueframe/results/index.html
+git add trueframe
 ```
 
 ## Approving
@@ -67,14 +67,14 @@ and 2 if the tests could not run. In GitHub Actions, after `npm ci` and
 `npx playwright install --with-deps --only-shell chromium`:
 
 ```yaml
-- run: npx pixelforge test
+- run: npx trueframe test
 - uses: actions/upload-artifact@v4
   if: failure()
   with:
     name: visual-tests
-    path: pixelforge/results
+    path: trueframe/results
 ```
 
 If CI runs on another system than yours, its pages are "new" the first time. Download the
-uploaded folder, put it in place of your `pixelforge/results`, look at `index.html`, and
-run `npx pixelforge test --approve`. That adds the baselines for CI's system.
+uploaded folder, put it in place of your `trueframe/results`, look at `index.html`, and
+run `npx trueframe test --approve`. That adds the baselines for CI's system.

@@ -94,21 +94,21 @@ test('a suggestion is measured like any other edit', async () => {
 }, 60_000);
 
 test('Tailwind classes are replaced one property at a time', () => {
-  writeFiles(dir.path, { 'src/A.jsx': 'export const A = () => <b title={"a > b"} className="flex p-6 text-[#111] text-lg hover:text-red-500" data-pixelforge-node="10:9 10:3" />;' });
+  writeFiles(dir.path, { 'src/A.jsx': 'export const A = () => <b title={"a > b"} className="flex p-6 text-[#111] text-lg hover:text-red-500" data-trueframe-node="10:9 10:3" />;' });
   // The generated page shows the same node; the preferred file wins.
   const d = new DraftSources(dir.path, ['src/A.jsx']);
   const t = findStyles(d, findTag(d, '10:3')!, ['color']);
   if ('reason' in t) throw new Error(t.reason);
   t.set({ color: '#fff', gap: '4px', padding: null });
   t.set({ color: '#000' });
-  expect(d.read('src/A.jsx')).toContain('className="flex text-[#000] text-lg hover:text-red-500 gap-[4px]" data-pixelforge-node');
+  expect(d.read('src/A.jsx')).toContain('className="flex text-[#000] text-lg hover:text-red-500 gap-[4px]" data-trueframe-node');
   expect([t.says('color', '#000'), t.says('color', '#111')]).toEqual([true, false]);
   expect(findStyles(d, { ...findTag(d, '10:3')!, name: 'i' }, ['left'])).toHaveProperty('where');
 });
 
 test("a correction speaks the project's own language, and leaves alone what is right", () => {
   const css = '@import "tailwindcss";\n@theme { --color-ink: #111827; --color-brand: #2563EB; --spacing: 4px; --text-title: 20px; --text-title--line-height: 28px; --text-title--font-weight: 700; }';
-  writeFiles(dir.path, { 'package.json': '{"dependencies":{"react":"19","tailwindcss":"4"}}', 'src/app.css': css, 'src/A.jsx': 'export const A = () => <h2 className="px-4 py-2 text-title text-brand" data-pixelforge-node="10:3">x</h2>;' });
+  writeFiles(dir.path, { 'package.json': '{"dependencies":{"react":"19","tailwindcss":"4"}}', 'src/app.css': css, 'src/A.jsx': 'export const A = () => <h2 className="px-4 py-2 text-title text-brand" data-trueframe-node="10:3">x</h2>;' });
   const files = new ProjectFiles(dir.path);
   const d = new DraftSources(dir.path, ['src/A.jsx']);
   const t = findStyles(d, findTag(d, '10:3')!, ['color'], tailwindTheme(files, inspectProject(files), findTokens(files)));

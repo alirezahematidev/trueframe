@@ -49,7 +49,7 @@ test('a text broken with Shift+Enter is read, and breaks at the same place on th
   const page = await browser.newPage();
   try {
     await page.goto(site.url + g.preview!.path);
-    const shown = await page.locator('[data-pixelforge-node]').evaluateAll((all) => all.filter((e) => !e.querySelector('[data-pixelforge-node]')).map((e) => (e as HTMLElement).innerText));
+    const shown = await page.locator('[data-trueframe-node]').evaluateAll((all) => all.filter((e) => !e.querySelector('[data-trueframe-node]')).map((e) => (e as HTMLElement).innerText));
     expect(shown).toEqual(['First\nsecond\nthird', 'Bold\nnormal']);
   } finally { await page.close(); await site.close(); }
 });

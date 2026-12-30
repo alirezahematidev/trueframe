@@ -1,5 +1,5 @@
-import type { LlmProvider, LlmRequest, Message, Part, Usage } from '@pixelforge/llm';
-import { PixelForgeError } from '@pixelforge/shared-types';
+import type { LlmProvider, LlmRequest, Message, Part, Usage } from '@trueframe/llm';
+import { TrueframeError } from '@trueframe/shared-types';
 import { z } from 'zod';
 
 export type ToolOutput = string | Extract<Part, { type: 'text' | 'image' }>[];
@@ -47,7 +47,7 @@ export async function runAgent(o: AgentInput): Promise<AgentResult> {
     if (t.stop === 'refused') return end('refused', n, t.text, t.detail);
     if (t.stop === 'truncated') return end('truncated', n, t.text);
     // An unusable answer is dropped, not kept in the conversation.
-    if (t.stop === 'invalid') { if (++invalid > 1) throw new PixelForgeError('llm_error', `The model stopped unexpectedly: ${t.detail}`); continue; }
+    if (t.stop === 'invalid') { if (++invalid > 1) throw new TrueframeError('llm_error', `The model stopped unexpectedly: ${t.detail}`); continue; }
     messages.push({ role: 'assistant', raw: t.raw });
     if (t.stop === 'paused') continue;
     if (t.stop === 'end') return end('done', n, t.text);

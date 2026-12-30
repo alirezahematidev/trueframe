@@ -1,6 +1,6 @@
 # Notes, prototypes and animations
 
-A frame in Figma is more than its picture. PixelForge also reads the notes designers left on
+A frame in Figma is more than its picture. Trueframe also reads the notes designers left on
 it, what its layers do when they are used, and how they move. It writes what it can as code,
 tries that in a browser, and lets you play the prototype in the dashboard.
 
@@ -26,7 +26,7 @@ layer that uses it. Where two names fit equally well, neither is taken, and the 
 What was not read is listed under the sources of a design, never left out silently.
 
 Notes are what somebody wrote. They are shown to you and to agents as text, and no part of
-PixelForge follows them.
+Trueframe follows them.
 
 ## What is written as code
 
@@ -44,7 +44,7 @@ Other things are listed with the reason why they were not written: conditions, v
 are set, videos, delays that lead somewhere, and what CSS cannot animate. A component of your
 project that stands for one in Figma keeps its own behaviour.
 
-Figma does not publish the numbers of its named curves. PixelForge uses close ones and says so.
+Figma does not publish the numbers of its named curves. Trueframe uses close ones and says so.
 
 ## How it is checked
 
@@ -55,7 +55,7 @@ and reads its animations. The run page shows every one of them:
   properties move are measured. Curves are written, but not measured.
 - **Differs**: with what was measured and what was designed.
 - **Not in the code**: with the reason.
-- **Not checked**: PixelForge could not tell. That is no success.
+- **Not checked**: Trueframe could not tell. That is no success.
 
 This does not change the verdict, which is about the picture. On a page that already exists
 nothing is clicked, because a click there may do more than the prototype knows.
@@ -75,7 +75,7 @@ generated code. This is different from Figma, and the player says so where it ap
 - Figma does not tell where an overlay opens or what closes it, unless its place depends on the
   layer. Otherwise it is centred, and a click beside it closes it.
 - An instance with a text or a theme of its own shows those of its component while it is
-  changed, because Figma only draws the component. PixelForge compares the two and tells you.
+  changed, because Figma only draws the component. Trueframe compares the two and tells you.
 - What is around a variant stays in its place, even if the variant has another size.
 - A layer that is masked, turned, or lies on a picture is not taken apart, so nothing inside
   moves by itself.

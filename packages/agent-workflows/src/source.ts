@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
-import { classesSetAny, classSets, splitClass, tailwindClass } from '@pixelforge/code-generator';
-import type { TailwindTheme } from '@pixelforge/project-analyzer';
+import { classesSetAny, classSets, splitClass, tailwindClass } from '@trueframe/code-generator';
+import type { TailwindTheme } from '@trueframe/project-analyzer';
 import { declarationsIn, editRule, rivals, rulesIn, type CssRule } from './css-source.ts';
 
 /** Project files as they would be after the edits made so far. */
@@ -31,13 +31,13 @@ export function tagEnd(s: string, start: number): number {
   return -1;
 }
 
-/** The element written for a Figma node, found by its `data-pixelforge-node` attribute. */
+/** The element written for a Figma node, found by its `data-trueframe-node` attribute. */
 export function findTag(src: SourceSet, nodeId: string): Tag | null {
   for (const path of src.files) {
     if (!MARKUP.test(path)) continue;
     const s = src.read(path);
     if (!s.includes(nodeId)) continue;
-    for (const m of s.matchAll(/data-pixelforge-node=(["'])([^"']*)\1/g)) {
+    for (const m of s.matchAll(/data-trueframe-node=(["'])([^"']*)\1/g)) {
       if (!m[2]!.split(/\s+/).includes(nodeId)) continue;
       for (let at = s.lastIndexOf('<', m.index); at >= 0; at = s.lastIndexOf('<', at - 1)) {
         const name = /^<([A-Za-z][\w.-]*)/.exec(s.slice(at, at + 80))?.[1];

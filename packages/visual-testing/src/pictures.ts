@@ -1,5 +1,5 @@
-import type { ElementInfo } from '@pixelforge/browser-runner';
-import type { ImageReport, IgnoredArea, Rect, RegionScore, Shape } from '@pixelforge/shared-types';
+import type { ElementInfo } from '@trueframe/browser-runner';
+import type { ImageReport, IgnoredArea, Rect, RegionScore, Shape } from '@trueframe/shared-types';
 import { px } from './classify.ts';
 import type { PartPair } from './component.ts';
 import { type MappedNode, type MappingResult } from './mapping.ts';

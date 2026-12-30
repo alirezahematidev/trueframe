@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
-  findDevice, noDevice, PixelForgeError, type BehaviourNode, type CompareOptions, type Covers, type DesignNode, type Device, type GraphSummary, type IgnoredArea, type ImageInfo, type ImageReport,
+  findDevice, noDevice, TrueframeError, type BehaviourNode, type CompareOptions, type Covers, type DesignNode, type Device, type GraphSummary, type IgnoredArea, type ImageInfo, type ImageReport,
   type Page, type Rect, type Region, type Row,
-} from '@pixelforge/shared-types';
-import { lines } from '@pixelforge/shared-types/lines';
+} from '@trueframe/shared-types';
+import { lines } from '@trueframe/shared-types/lines';
 
 export interface NodeFilter {
   within?: string; types?: string[]; name?: string; text?: string; color?: string; fontFamily?: string;
@@ -16,22 +16,22 @@ export interface NodeFilter {
 interface Pending { resolve(v: unknown): void; reject(e: Error): void }
 
 /** The npm package with the core for one kind of machine. npm installs the one that fits, as an optional dependency. */
-export const corePackage = (platform: string, arch: string) => `pixelforge-core-${platform}-${arch}`;
+export const corePackage = (platform: string, arch: string) => `trueframe-core-${platform}-${arch}`;
 
 export function findCoreBinary(): string {
-  const own = process.env['PIXELFORGE_CORE'];
+  const own = process.env['TRUEFRAME_CORE'];
   if (own && existsSync(own)) return own;
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const exe = `pixelforge-core${process.platform === 'win32' ? '.exe' : ''}`;
+  const exe = `trueframe-core${process.platform === 'win32' ? '.exe' : ''}`;
   const name = corePackage(process.platform, process.arch);
   // In the sources. An installed package has none of its own, and what lies above it is not ours to run.
   if (import.meta.url.endsWith('/packages/core-client/src/index.ts')) {
     const found = ['release', 'debug'].map((d) => `${root}target/${d}/${exe}`).find((c) => existsSync(c));
-    if (!found) throw new PixelForgeError('core_missing', 'pixelforge-core is not built', 'Run `pnpm build:core`.');
+    if (!found) throw new TrueframeError('core_missing', 'trueframe-core is not built', 'Run `pnpm build:core`.');
     return found;
   }
   try { return createRequire(import.meta.url).resolve(`${name}/${exe}`); } catch {
-    throw new PixelForgeError('core_missing', `The package ${name} is not installed`, 'It comes with pixelforge as an optional dependency. Install again without --omit=optional, on the machine that uses it: node_modules copied from another system has the core of that system.');
+    throw new TrueframeError('core_missing', `The package ${name} is not installed`, 'It comes with trueframe as an optional dependency. Install again without --omit=optional, on the machine that uses it: node_modules copied from another system has the core of that system.');
   }
 }
 
@@ -62,14 +62,14 @@ export class CoreClient {
       const p = m.id === null ? undefined : this.#pending.get(m.id);
       if (!p || m.id === null) return;
       this.#pending.delete(m.id);
-      if (m.error) p.reject(new PixelForgeError(m.error.code, m.error.message));
+      if (m.error) p.reject(new TrueframeError(m.error.code, m.error.message));
       else p.resolve(m.result);
     });
     const down = (why: string) => {
       if (this.#child !== child) return;
       this.#child = undefined;
       this.generation++;
-      const e = new PixelForgeError('core_crashed', `pixelforge-core stopped: ${why}. ${this.#stderr}`.trim());
+      const e = new TrueframeError('core_crashed', `trueframe-core stopped: ${why}. ${this.#stderr}`.trim());
       for (const p of this.#pending.values()) p.reject(e);
       this.#pending.clear();
     };
@@ -94,7 +94,7 @@ export class CoreClient {
     this.#child = undefined;
     this.generation++;
     c?.stdin.end();
-    for (const p of this.#pending.values()) p.reject(new PixelForgeError('core_closed', 'core client closed'));
+    for (const p of this.#pending.values()) p.reject(new TrueframeError('core_closed', 'core client closed'));
     this.#pending.clear();
   }
 

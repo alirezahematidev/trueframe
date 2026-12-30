@@ -1,5 +1,5 @@
-import type { ElementInfo, UsedComponent } from '@pixelforge/browser-runner';
-import type { DesignNode, Rect } from '@pixelforge/shared-types';
+import type { ElementInfo, UsedComponent } from '@trueframe/browser-runner';
+import type { DesignNode, Rect } from '@trueframe/shared-types';
 import { parseColor } from './classify.ts';
 
 /** What someone notices about a component before reading it. */

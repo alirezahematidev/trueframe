@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { FOCUSED, VERSION, type Platform } from '@pixelforge/platform';
+import { FOCUSED, VERSION, type Platform } from '@trueframe/platform';
 import { z } from 'zod';
 
-const INSTRUCTIONS = `PixelForge tells you what a Figma link is about, finds the code it belongs to, and measures your result in the running app.
+const INSTRUCTIONS = `Trueframe tells you what a Figma link is about, finds the code it belongs to, and measures your result in the running app.
 
 A Figma link is usually about a feature of an app that exists. Work out which one before you write anything:
 1. design_read_link: what the link shows, in which states, what the designer wrote beside them, and a picture. Look at the picture and work out what the feature is. implementation_report_progress "understood" says it in your own words.
@@ -23,17 +23,17 @@ If it does not exist yet: implementation_generate_code drafts it with the projec
 /** What only makes sense with every tool there. */
 const ALL = `
 
-You have all tools. implementation_run_workflow builds a frame from its link to verified code by itself; follow it with implementation_get_workflow. Approval requests are for the user: show them what would change and let them decide. visual_get_* and implementation_get_corrections explain an earlier comparison. Put data-pixelforge-node="<node id>" on elements you create if you want comparisons to name them, and take these attributes out again.`;
+You have all tools. implementation_run_workflow builds a frame from its link to verified code by itself; follow it with implementation_get_workflow. Approval requests are for the user: show them what would change and let them decide. visual_get_* and implementation_get_corrections explain an earlier comparison. Put data-trueframe-node="<node id>" on elements you create if you want comparisons to name them, and take these attributes out again.`;
 
 export function createServer({ tools, store, config, work }: Platform): McpServer {
   const all = config.toolSet === 'all';
-  const server = new McpServer({ name: 'pixelforge', version: VERSION }, { instructions: all ? INSTRUCTIONS + ALL : INSTRUCTIONS });
+  const server = new McpServer({ name: 'trueframe', version: VERSION }, { instructions: all ? INSTRUCTIONS + ALL : INSTRUCTIONS });
   for (const t of tools.values()) {
     if (!all && !FOCUSED.has(t.name)) continue;
     // The SDK's callback type cannot be expressed for a schema known only at run time; the tool validates its own input.
     server.registerTool(t.name, { description: t.description, inputSchema: z.strictObject(t.shape), annotations: { readOnlyHint: !t.writes, destructiveHint: t.destroys, openWorldHint: t.name.startsWith('figma_') } }, ((args: unknown) => work.call(t.name, args, () => t.run(args))) as never);
   }
-  server.registerResource('artifact', new ResourceTemplate('pixelforge://artifact/{id}', { list: undefined }), { description: 'A stored screenshot, heatmap, report or asset' }, (uri, { id }) => {
+  server.registerResource('artifact', new ResourceTemplate('trueframe://artifact/{id}', { list: undefined }), { description: 'A stored screenshot, heatmap, report or asset' }, (uri, { id }) => {
     const a = store.getArtifact(String(id));
     const data = readFileSync(a.path);
     return { contents: [a.mime === 'application/json' || a.mime === 'image/svg+xml' ? { uri: uri.href, mimeType: a.mime, text: data.toString('utf8') } : { uri: uri.href, mimeType: a.mime, blob: data.toString('base64') }] };
@@ -42,7 +42,7 @@ export function createServer({ tools, store, config, work }: Platform): McpServe
   server.registerPrompt('design', { title: 'Work on a Figma link', description: 'Find what a Figma link is about in this app, change it, and check the result', argsSchema: { link: z.string().describe('Figma link'), wish: z.string().optional().describe('What you want, in your words') } }, (a) => ({
     messages: [{ role: 'user', content: { type: 'text', text: `Here is a design: ${a.link}${a.wish ? `\nWhat I want: ${a.wish}` : ''}
 
-Work with PixelForge:
+Work with Trueframe:
 1. Read the link with design_read_link and tell me in two or three sentences what the feature is, and which states it has. Report it too, with a short title, so that I can follow in the dashboard.
 2. Find where it belongs with project_locate_design, read the files that fit best, and tell me which you will change and why. Report that as well. Ask me only if you cannot decide after reading, or if it seems to be new.
 3. Compare the design with what the code does today, and list what has to change. Then change it, following this project's own rules.

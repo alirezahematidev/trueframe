@@ -63,13 +63,13 @@ const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** Runs every case through the same tools an agent uses. `out` keeps what is needed to look into a case. */
 export async function runBenchmarks(o: { only?: string | undefined; out?: string | undefined } = {}): Promise<{ results: Result[]; responsive: { verified: boolean; widths: { width: number; verdict: string; percent: number }[]; sideways: number[] } | null }> {
-  const dir = mkdtempSync(join(tmpdir(), 'pixelforge-bench-'));
+  const dir = mkdtempSync(join(tmpdir(), 'trueframe-bench-'));
   const renders = new Map<string, Buffer>();
   let photo = Buffer.alloc(0);
   const [server, browser] = [await figma(renders, () => photo), new BrowserRunner()];
   const shoot = async (path: string, width: number, height: number) => Buffer.from((await browser.capture({ url: server.url + path, width, height })).png);
   photo = await shoot('/photo', 200, 100);
-  const p = await createPlatform(loadConfig({ PIXELFORGE_DATA: join(dir, 'data'), PIXELFORGE_PROJECT_ROOTS: dir, PIXELFORGE_PERMISSIONS: 'write', PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: server.url, FIGMA_TOKEN: 'benchmark' }, dir));
+  const p = await createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir, 'data'), TRUEFRAME_PROJECT_ROOTS: dir, TRUEFRAME_PERMISSIONS: 'write', TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: server.url, FIGMA_TOKEN: 'benchmark' }, dir));
   const keep = (name: string, file: string, artifact: string | Buffer) => { if (!o.out) return; mkdirSync(join(o.out, name), { recursive: true }); if (typeof artifact === 'string') copyFileSync(p.store.getArtifact(artifact).path, join(o.out, name, file)); else writeFileSync(join(o.out, name, file), artifact); };
 
   const one = async (c: Case, i: number): Promise<Result> => {

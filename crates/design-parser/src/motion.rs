@@ -1,6 +1,6 @@
 //! Keyframes, turned into the CSS properties they move.
 //!
-//! REST does not report them. They come from PixelForge's plugin, in the shape Figma's plugin API
+//! REST does not report them. They come from Trueframe's plugin, in the shape Figma's plugin API
 //! uses, or already normalized from the desktop app. What has no CSS here is named, not dropped.
 
 use crate::easing::{curve, Curve};
@@ -19,7 +19,7 @@ struct Key {
 type Track = Vec<Key>;
 
 pub fn read(node: &Value, w: &mut Vec<Warning>) -> Option<Value> {
-    let m = node.get("pixelforgeMotion").filter(|m| m.is_object())?;
+    let m = node.get("trueframeMotion").filter(|m| m.is_object())?;
     if m.get("tracks").is_some() {
         return Some(trusted(m));
     }
@@ -230,7 +230,7 @@ mod tests {
     fn what_is_no_css_is_named_and_left_out() {
         let easing = json!({ "kind": "linear", "css": "linear", "exact": true });
         let track = |property: &str, value: &str| json!({ "property": property, "keyframes": [{ "atMs": 0, "value": value, "easing": easing }] });
-        let node = json!({ "pixelforgeMotion": { "durationMs": 500, "loop": "loop", "transformOrigin": "0 0; }", "source": "figma-desktop", "notRead": ["fills"],
+        let node = json!({ "trueframeMotion": { "durationMs": 500, "loop": "loop", "transformOrigin": "0 0; }", "source": "figma-desktop", "notRead": ["fills"],
             "tracks": [track("opacity", "1"), track("color", "url(x)"), track("x: y; }", "1")] } });
         let m = read(&node, &mut Vec::new()).unwrap();
         assert_eq!(m["tracks"].as_array().unwrap().len(), 1);

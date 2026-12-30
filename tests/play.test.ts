@@ -18,7 +18,7 @@ beforeAll(async () => {
   figma.state.nodes = prototypeNodes();
   figma.state.render = PNG;
   for (const id of [...Object.keys(variants), ...frame.children.map((c) => c.id), '50:1']) figma.state.drawable.add(id);
-  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data') }, dir.path));
+  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data') }, dir.path));
   api = await startApi(p, { port: 0 });
 });
 afterAll(async () => { await api?.close(); await p?.close(); await figma?.close(); dir?.remove(); });

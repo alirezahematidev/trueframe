@@ -41,7 +41,7 @@ beforeAll(async () => {
   figma.state.nodes = (ids) => { const r = nodesResponse(ids); return { ...r, nodes: Object.fromEntries(Object.entries(r.nodes).map(([k, v]) => [k, v && { ...v, document: hostile() }])) }; };
   htmlProject(join(dir.path, 'html'));
   writeFiles(join(dir.path, 'react'), { 'package.json': '{"dependencies":{"react":"19"}}', 'src/App.jsx': 'export function App() { return null; }' });
-  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PROJECT_ROOTS: dir.path, PIXELFORGE_PERMISSIONS: 'write' }));
+  p = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_PROJECT_ROOTS: dir.path, TRUEFRAME_PERMISSIONS: 'write' }));
 });
 afterAll(async () => { await p?.close(); await figma?.close(); dir?.remove(); });
 
@@ -70,11 +70,11 @@ test('a hostile design becomes a page that shows its text and runs none of it', 
 test('a hostile prototype leads nowhere it should not, and its names and animations stay text', async () => {
   const leak = 'url(https://evil.test/leak)';
   const quoted = `'); window.owned=1; ('"\`\${window.owned=1}</script><script>window.owned=1</script>`;
-  const c = structuredClone(offer) as unknown as { children: { id: string; name: string; interactions?: { actions: { url?: string }[] }[]; pixelforgeMotion?: object }[] };
+  const c = structuredClone(offer) as unknown as { children: { id: string; name: string; interactions?: { actions: { url?: string }[] }[]; trueframeMotion?: object }[] };
   const at = (id: string) => c.children.find((x) => x.id === id)!;
   at('50:4').interactions![0]!.actions[0]!.url = 'https://example.com/"onmouseover="window.owned=1"x="${window.owned=1}';
   at('50:9').name = '"><img src=x onerror="window.owned=1">';
-  Object.assign(at('50:8'), { name: `x { } body { background: ${leak} }`, pixelforgeMotion: { durationMs: 500, loop: 'loop', transformOrigin: `0 0; } body { background: ${leak} } x {`, source: 'figma-desktop', notRead: [], tracks: [
+  Object.assign(at('50:8'), { name: `x { } body { background: ${leak} }`, trueframeMotion: { durationMs: 500, loop: 'loop', transformOrigin: `0 0; } body { background: ${leak} } x {`, source: 'figma-desktop', notRead: [], tracks: [
     { property: 'opacity', keyframes: [{ atMs: 0, value: `1; } } body { background: ${leak} } x { y {`, easing: { kind: 'linear', css: 'linear', exact: true } }, { atMs: 500, value: '0', easing: { kind: 'x', css: `linear; } } body { background: ${leak} }`, exact: true } }] },
     { property: `x: y; } } body { background: ${leak} } x`, keyframes: [{ atMs: 0, value: '1', easing: { kind: 'linear', css: 'linear', exact: true } }, { atMs: 500, value: '0', easing: { kind: 'linear', css: 'linear', exact: true } }] },
   ] } });
@@ -114,16 +114,16 @@ test('a hostile prototype leads nowhere it should not, and its names and animati
 test('the Figma token appears in no result, log or stored file', async () => {
   await run('design_analyze_frame', { design });
   const events = JSON.stringify(p.store.listEvents({}));
-  const db = readFileSync(join(dir.path, 'data', 'pixelforge.db')).toString('latin1');
+  const db = readFileSync(join(dir.path, 'data', 'trueframe.db')).toString('latin1');
   for (const s of [events, db]) expect(s).not.toMatch(/x-figma-token|"secret"/i);
 });
 
 test('stored designs are readable by their owner only', () => {
-  for (const f of ['data/pixelforge.db', 'data/blobs']) expect(statSync(join(dir.path, f)).mode & 0o077, f).toBe(0);
+  for (const f of ['data/trueframe.db', 'data/blobs']) expect(statSync(join(dir.path, f)).mode & 0o077, f).toBe(0);
 });
 
 test('a captured page cannot lead the browser elsewhere', async () => {
-  const s = await serve((_, res) => { res.writeHead(302, { location: 'http://pixelforge-elsewhere.test/' }).end(); });
+  const s = await serve((_, res) => { res.writeHead(302, { location: 'http://trueframe-elsewhere.test/' }).end(); });
   const b = new BrowserRunner();
   try { await expect(b.capture({ url: s.url, width: 10, height: 10 })).rejects.toBeTruthy(); } finally { await b.close(); await s.close(); }
 });
@@ -154,5 +154,5 @@ test('changes cannot reach protected files or leave the project', async () => {
 });
 
 test('services that receive a key can only be Figma, Anthropic or this machine', () => {
-  for (const name of ['PIXELFORGE_FIGMA_BASE_URL', 'PIXELFORGE_ANTHROPIC_BASE_URL']) expect(() => loadConfig({ PIXELFORGE_DATA: join(dir.path, 'data'), [name]: 'https://evil.test' })).toThrow('may only point to this machine');
+  for (const name of ['TRUEFRAME_FIGMA_BASE_URL', 'TRUEFRAME_ANTHROPIC_BASE_URL']) expect(() => loadConfig({ TRUEFRAME_DATA: join(dir.path, 'data'), [name]: 'https://evil.test' })).toThrow('may only point to this machine');
 });

@@ -1,8 +1,8 @@
-import type { ElementNode } from '@pixelforge/code-generator';
-import { ProjectFiles, type TailwindTheme } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import type { Store } from '@pixelforge/storage';
-import { compareIterations, type Finding, type FrameReport, type IterationSummary, type Progress } from '@pixelforge/visual-testing';
+import type { ElementNode } from '@trueframe/code-generator';
+import { ProjectFiles, type TailwindTheme } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
+import type { Store } from '@trueframe/storage';
+import { compareIterations, type Finding, type FrameReport, type IterationSummary, type Progress } from '@trueframe/visual-testing';
 import { applyChanges, fileSha, rollback, type Change } from './changes.ts';
 import { findStyles, findTag, isTailwind, type SourceSet } from './source.ts';
 
@@ -48,7 +48,7 @@ const own = {
 } as Record<string, string[]>;
 const ownBusiness = (name: string) => ({ reason: `it is drawn by the project's own ${name}, which is not changed for one page` });
 /** Finished code has these names only if the run was told to keep them. */
-const untagged = (id: string) => ({ reason: `the code does not say which element shows ${id}, so it was not edited. A run that keeps the design's node names (data-pixelforge-node="${id}") leaves that in` });
+const untagged = (id: string) => ({ reason: `the code does not say which element shows ${id}, so it was not edited. A run that keeps the design's node names (data-trueframe-node="${id}") leaves that in` });
 const ARRANGES = ['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap', 'padding', 'position', 'box-sizing', 'direction'];
 /** What to write when the design has no such declaration but the page shows one. */
 const NEUTRAL: Record<string, string> = {
@@ -232,7 +232,7 @@ export async function correct(o: CorrectInput): Promise<CorrectOutput> {
     } catch (e) {
       undo();
       // An edit that breaks the page is a failed edit, not a failed run.
-      if (e instanceof PixelForgeError && ['selector_not_found', 'page_load_failed'].includes(e.code)) return { kept: false, why: `the page broke: ${e.message}` };
+      if (e instanceof TrueframeError && ['selector_not_found', 'page_load_failed'].includes(e.code)) return { kept: false, why: `the page broke: ${e.message}` };
       throw e;
     }
     const verdict = judgeStep(p, a.items.map((i) => i.key));
@@ -268,7 +268,7 @@ export async function correct(o: CorrectInput): Promise<CorrectOutput> {
       suggested.add(i.key);
       if (steps.length >= o.maxIterations || o.cancelled?.()) break;
       try { await attempt({ items: [{ key: i.key, edits: [i.note] }], changes: i.changes, by: 'model' }); } catch (e) {
-        if (!(e instanceof PixelForgeError)) throw e;
+        if (!(e instanceof TrueframeError)) throw e;
         reasons.set(i.key, `the suggested edit could not be applied: ${e.message}`);
       }
     }

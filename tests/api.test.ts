@@ -19,7 +19,7 @@ const put = (path: string, body: unknown) => json(path, { method: 'PUT', body: J
 
 beforeAll(async () => {
   dir = tempDir();
-  p = await createPlatform(loadConfig({ PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_FIGMA_DESKTOP: 'off' }, dir.path));
+  p = await createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_FIGMA_DESKTOP: 'off' }, dir.path));
   api = await startApi(p, { port: 0, dist: join(dir.path, 'no-dist') });
 });
 afterAll(async () => { await api.close(); await p.close(); dir.remove(); });
@@ -165,7 +165,7 @@ test('a person chooses the project; what holds nearly everything, or lies outsid
   mkdirSync(join(one, 'src'), { recursive: true });
   writeFileSync(join(one, 'package.json'), '{"name":"one","dependencies":{"react":"19"}}');
   const real = realpathSync(one);
-  const mine = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off' }, dir.path));
+  const mine = createPlatform(loadConfig({ TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off' }, dir.path));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'no-dist') });
   const login = await fetch(`${own.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: new URL(own.loginUrl).hash.replace('#key=', '') }) });
   const headers = { 'content-type': 'application/json', cookie: login.headers.get('set-cookie')!.split(';')[0]! };
@@ -177,15 +177,15 @@ test('a person chooses the project; what holds nearly everything, or lies outsid
   for (const path of ['', '/', '~', homedir(), join(one, 'nope'), join(one, 'package.json')]) expect((await choose(path)).status, path).toBe(400);
   expect((await read('/api/overview')).project).toBe(null);
 
-  expect((await choose(`${one}/src/..`)).body).toMatchObject({ project: { root: real, name: 'one', framework: 'React' }, dataDir: join(real, '.pixelforge') });
-  expect((await read('/api/storage')).dataDir).toBe(join(real, '.pixelforge'));
+  expect((await choose(`${one}/src/..`)).body).toMatchObject({ project: { root: real, name: 'one', framework: 'React' }, dataDir: join(real, '.trueframe') });
+  expect((await read('/api/storage')).dataDir).toBe(join(real, '.trueframe'));
   expect(await read('/api/overview')).toMatchObject({ project: { root: real, name: 'one' }, projects: [{ root: real, name: 'one' }] });
   // Still the same one: nothing is opened a second time.
   expect((await choose(one)).status).toBe(200);
   await own.close();
   await mine.close();
 
-  const fixed = createPlatform(loadConfig({ PIXELFORGE_HOME: home, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_PROJECT_ROOTS: join(dir.path, 'person') }, dir.path));
+  const fixed = createPlatform(loadConfig({ TRUEFRAME_HOME: home, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_PROJECT_ROOTS: join(dir.path, 'person') }, dir.path));
   const strict = await startApi(fixed, { port: 0, dist: join(dir.path, 'no-dist') });
   const again = await fetch(`${strict.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: new URL(strict.loginUrl).hash.replace('#key=', '') }) });
   const r = await fetch(`${strict.url}/api/project`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: again.headers.get('set-cookie')!.split(';')[0]! }, body: JSON.stringify({ path: one }) });

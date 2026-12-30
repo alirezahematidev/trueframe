@@ -1,4 +1,4 @@
-import type { Rect } from '@pixelforge/shared-types';
+import type { Rect } from '@trueframe/shared-types';
 
 /** A component as the running page knows it. */
 export interface UsedComponent { name: string; /** Vue and Svelte say so, React does not. */ file: string | null; /** Plain values only. */ props: Record<string, string | number | boolean> }
@@ -8,7 +8,7 @@ export interface ElementInfo {
   parent: number | null;
   tag: string;
   selector: string;
-  /** Values of `data-pixelforge-node`; several nodes may share one element. */
+  /** Values of `data-trueframe-node`; several nodes may share one element. */
   figmaIds: string[];
   /** Border box, in CSS px relative to the captured area. */
   rect: Rect;
@@ -165,7 +165,7 @@ export function collectElements({ root, props, limit, components = false }: { ro
       elements.push(e);
       out.push({
         index: self, parent, tag: e.localName, selector: selectorOf(e),
-        figmaIds: (e.getAttribute('data-pixelforge-node') ?? '').split(/\s+/).filter(Boolean),
+        figmaIds: (e.getAttribute('data-trueframe-node') ?? '').split(/\s+/).filter(Boolean),
         rect: rel(r), text: flat(text), ...(inline ? { fullText: flat(e.textContent ?? '') } : {}), textRect: box && rel(box), lines: lineTops.size,
         ...(picture ? { picture } : {}),
         ...(drawnBy.length ? { components: drawnBy } : {}),
@@ -202,7 +202,7 @@ export function collectElements({ root, props, limit, components = false }: { ro
     } finally { document.adoptedStyleSheets = sheets; }
   }
   // Read back over CDP to ask which fonts were used.
-  (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge = elements;
+  (globalThis as unknown as { __trueframe: Element[] }).__trueframe = elements;
   const doc = document.documentElement;
   return { elements: out, truncated, documentSize: { width: doc.scrollWidth, height: doc.scrollHeight } };
 }

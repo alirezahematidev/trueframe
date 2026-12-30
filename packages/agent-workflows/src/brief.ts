@@ -1,4 +1,4 @@
-import type { Device, DesignNode, Rect } from '@pixelforge/shared-types';
+import type { Device, DesignNode, Rect } from '@trueframe/shared-types';
 
 /** One thing the design shows, such as a card in one of its states. */
 export interface Shown {

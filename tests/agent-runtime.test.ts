@@ -25,7 +25,7 @@ beforeAll(async () => {
   figma.state.render = Buffer.from((await browser.capture({ url: `${app.url}/truth`, width: 360, height: 352 })).png);
   await Promise.all([browser.close(), app.close()]);
   htmlProject(join(dir.path, 'site'));
-  platform = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', ANTHROPIC_API_KEY: 'test-key', PIXELFORGE_ANTHROPIC_BASE_URL: api.url, PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PROJECT_ROOTS: dir.path, PIXELFORGE_PERMISSIONS: 'write' }));
+  platform = createPlatform(loadConfig({ FIGMA_TOKEN: 'secret', ANTHROPIC_API_KEY: 'test-key', TRUEFRAME_ANTHROPIC_BASE_URL: api.url, TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_PROJECT_ROOTS: dir.path, TRUEFRAME_PERMISSIONS: 'write' }));
 });
 afterAll(async () => { await platform.close(); await Promise.all([api.close(), figma.close()]); dir.remove(); });
 beforeEach(() => { api.requests.length = 0; });

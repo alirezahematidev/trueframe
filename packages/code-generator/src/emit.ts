@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { fileName } from './names.ts';
-import { importFrom, type Conventions, type TailwindTheme } from '@pixelforge/project-analyzer';
+import { importFrom, type Conventions, type TailwindTheme } from '@trueframe/project-analyzer';
 import type { ElementNode, Reuse } from './tree.ts';
 import { assignClasses, moduleName, stylesheet } from './styles.ts';
 import { stateClasses, tailwindClasses } from './tailwind.ts';
@@ -44,7 +44,7 @@ function attrIn(dialect: Dialect, k: string, v: string, quote: '"' | "'" = '"'):
 }
 
 /** Names the layer an element was made from, so that a comparison can tell which one is wrong. */
-export const MARKER = 'data-pixelforge-node';
+export const MARKER = 'data-trueframe-node';
 /** The same source without those names, which are only needed until the comparison is done. */
 export const withoutMarkers = (source: string): string => source.replace(new RegExp(`\\s+${MARKER}=(?:"[^"]*"|'[^']*')`, 'g'), '');
 

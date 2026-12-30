@@ -18,7 +18,7 @@ const dirs: ReturnType<typeof tempDir>[] = [];
 const project = (extra: Record<string, string> = {}) => { const d = tempDir(); dirs.push(d); kitProject(d.path, extra); return d.path; };
 const make = (path: string, o = {}) => generateFor({ root: path, designs: h.designs, designId, nodeId: '10:1', ...o });
 /** The whole opening tag of the element that stands for a node. */
-const tag = (id: string, from = code) => from.split('\n').find((l) => l.includes(`data-pixelforge-node='${id}'`))?.trim() ?? '';
+const tag = (id: string, from = code) => from.split('\n').find((l) => l.includes(`data-trueframe-node='${id}'`))?.trim() ?? '';
 beforeAll(async () => {
   h = await visualHarness({ response: () => cartResponse() });
   designId = (await h.designs.open('https://www.figma.com/design/abcDEF1234567890/Shop?node-id=10-1')).id;
@@ -36,7 +36,7 @@ describe('where and how it is written', () => {
     expect(g.styling).toBe('tailwind');
   });
   test('the page that shows it belongs to the app, not to the repository', () => {
-    expect(g.preview).toMatchObject({ path: '/pixelforge-preview', files: [{ path: 'apps/shop/src/pages/pixelforge-preview.tsx' }] });
+    expect(g.preview).toMatchObject({ path: '/trueframe-preview', files: [{ path: 'apps/shop/src/pages/trueframe-preview.tsx' }] });
   });
   test('a folder that was asked for wins, and is imported by the short name of the project', async () => {
     const other = await make(root, { directory: 'apps/shop/src/domains/search/components' });

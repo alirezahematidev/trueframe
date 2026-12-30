@@ -62,7 +62,7 @@ describe.concurrent('what only looks like a difference', () => {
 
 describe.concurrent('a custom element', () => {
   const button = (inner: string, css = '') => page({ tagged: true, css: `x-button { display: block; } x-button > div { display: flex; align-items: center; height: 48px; padding: 12px 16px; border-radius: 8px; background: #2563EB; } x-button b { flex: 1; text-align: center; font: 700 16px/24px Inter; color: #fff; } ${MASK} ${css}` })
-    .replace(/<button[^>]*>[\s\S]*<\/button>/, `<x-button data-pixelforge-node="10:5">${inner}</x-button>`);
+    .replace(/<button[^>]*>[\s\S]*<\/button>/, `<x-button data-trueframe-node="10:5">${inner}</x-button>`);
   test('is not blamed for painting on a layer of its own, and its label is found', async () => {
     const r = await compare(button('<div><b>Add to cart</b></div>'));
     expect(brief(r.findings)).toEqual([]);

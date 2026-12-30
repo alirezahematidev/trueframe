@@ -27,7 +27,7 @@ export interface FigmaUsage {
 }
 
 /**
- * Keeps an account below Figma's limits. Figma counts per person, not per program, so every PixelForge on this machine
+ * Keeps an account below Figma's limits. Figma counts per person, not per program, so every Trueframe on this machine
  * shares one file: an agent, the dashboard and a second project cannot together do what one of them may not.
  */
 export class FigmaLimiter {
@@ -48,7 +48,7 @@ export class FigmaLimiter {
   }
 
   /** What stands for a token here. The token cannot be found from it. */
-  static account(token: string): string { return createHash('sha256').update(`pixelforge figma ${token}`).digest('hex').slice(0, 32); }
+  static account(token: string): string { return createHash('sha256').update(`trueframe figma ${token}`).digest('hex').slice(0, 32); }
 
   #locked<T>(run: () => T): T {
     this.#db.exec('BEGIN IMMEDIATE');
@@ -86,7 +86,7 @@ export class FigmaLimiter {
     });
   }
 
-  /** Remembers that Figma asked to wait, for every PixelForge on this machine and after a restart. */
+  /** Remembers that Figma asked to wait, for every Trueframe on this machine and after a restart. */
   block(account: string, tier: Tier, file: string, waitMs: number, about: { plan?: string | null; seat?: string | null } = {}): void {
     this.#locked(() => {
       const all = waitMs < ONE_FILE_FROM_MS;

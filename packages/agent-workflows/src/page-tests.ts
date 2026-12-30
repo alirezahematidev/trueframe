@@ -1,19 +1,19 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { BrowserRunner } from '@pixelforge/browser-runner';
-import { CoreClient } from '@pixelforge/core-client';
-import { DesignSource } from '@pixelforge/design-source';
-import { inspectProject, ProjectFiles } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import { Store } from '@pixelforge/storage';
-import { VisualTester } from '@pixelforge/visual-testing';
+import { BrowserRunner } from '@trueframe/browser-runner';
+import { CoreClient } from '@trueframe/core-client';
+import { DesignSource } from '@trueframe/design-source';
+import { inspectProject, ProjectFiles } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
+import { Store } from '@trueframe/storage';
+import { VisualTester } from '@trueframe/visual-testing';
 import { z } from 'zod';
 import { DevServers } from './dev-server.ts';
 import { serveFolder } from './static-server.ts';
 
 /** Everything lives in the project, so that baselines are reviewed and versioned like code. */
-export const TESTS_DIR = 'pixelforge';
+export const TESTS_DIR = 'trueframe';
 const SIZE = /^(\d{2,4})x(\d{2,5})$/;
 const size = z.string().regex(SIZE, 'must be a width and height such as 1280x800');
 const look = {
@@ -59,24 +59,24 @@ const EXAMPLE = '{ "start": "dev", "sizes": ["1280x800", "390x844"], "pages": [{
 
 function folders(project: string) {
   const root = existsSync(project) ? realpathSync(project) : '';
-  if (!root) throw new PixelForgeError('project_not_found', `${project} does not exist`);
+  if (!root) throw new TrueframeError('project_not_found', `${project} does not exist`);
   const dir = join(root, TESTS_DIR);
   // A linked folder would make this read and write somewhere else.
-  for (const d of [dir, join(dir, 'baselines'), join(dir, 'results')]) if (existsSync(d) && realpathSync(d) !== d) throw new PixelForgeError('path_not_allowed', `${d} leads somewhere else through a link`);
+  for (const d of [dir, join(dir, 'baselines'), join(dir, 'results')]) if (existsSync(d) && realpathSync(d) !== d) throw new TrueframeError('path_not_allowed', `${d} leads somewhere else through a link`);
   return { root, dir, baselines: join(dir, 'baselines'), results: join(dir, 'results') };
 }
 export function loadPageTests(project: string): PageTests {
   const file = join(folders(project).dir, 'tests.json');
-  if (!existsSync(file)) throw new PixelForgeError('no_tests', `${file} does not exist`, `Create it, for example with: ${EXAMPLE}`);
+  if (!existsSync(file)) throw new TrueframeError('no_tests', `${file} does not exist`, `Create it, for example with: ${EXAMPLE}`);
   let raw: unknown;
-  try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new PixelForgeError('bad_tests', `${file} is not valid JSON: ${(e as Error).message}`); }
+  try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new TrueframeError('bad_tests', `${file} is not valid JSON: ${(e as Error).message}`); }
   const r = PageTests.safeParse(raw);
-  if (!r.success) throw new PixelForgeError('bad_tests', `${file}: ${z.prettifyError(r.error)}`);
+  if (!r.success) throw new TrueframeError('bad_tests', `${file}: ${z.prettifyError(r.error)}`);
   return r.data;
 }
 function pick<T extends { name: string }>(all: T[], only: string[] | undefined): T[] {
   const missing = only?.filter((n) => !all.some((x) => x.name === n)) ?? [];
-  if (missing.length) throw new PixelForgeError('unknown_test', `There is no page called ${missing.join(', ')}`, `Known: ${[...new Set(all.map((x) => x.name))].join(', ')}`);
+  if (missing.length) throw new TrueframeError('unknown_test', `There is no page called ${missing.join(', ')}`, `Known: ${[...new Set(all.map((x) => x.name))].join(', ')}`);
   return only ? all.filter((x) => only.includes(x.name)) : all;
 }
 
@@ -91,7 +91,7 @@ export async function runPageTests(o: { project: string; only?: string[] | undef
   mkdirSync(at.results, { recursive: true });
   writeFileSync(join(at.results, '.gitignore'), '*\n');
 
-  const data = mkdtempSync(join(tmpdir(), 'pixelforge-tests-'));
+  const data = mkdtempSync(join(tmpdir(), 'trueframe-tests-'));
   const [core, store, browser, servers] = [new CoreClient(), new Store(data), new BrowserRunner(), new DevServers()];
   const tester = new VisualTester({ core, store, browser, designs: new DesignSource({ core, store }) });
   const stop = () => servers.stopAll();
@@ -139,7 +139,7 @@ export async function runPageTests(o: { project: string; only?: string[] | undef
             : passed ? null : `${percent < 0.01 ? 'under 0.01' : percent.toFixed(2)}% of pixels visibly differ${limit ? `, ${limit}% is allowed` : ''}${capture.stable ? '' : '; the page kept changing while it was captured'}`,
         });
       } catch (e) {
-        if (!(e instanceof PixelForgeError)) throw e;
+        if (!(e instanceof TrueframeError)) throw e;
         return Object.assign(result, { status: 'error', message: e.message });
       } finally { writeFileSync(join(out, 'result.json'), JSON.stringify(result, null, 2)); }
     };
@@ -148,7 +148,7 @@ export async function runPageTests(o: { project: string; only?: string[] | undef
     await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
       for (let next = queue.shift(); next && !o.signal?.aborted; next = queue.shift()) { const r = await one(next.job); results[next.i] = r; o.onResult?.(r); }
     }));
-    if (o.signal?.aborted) throw new PixelForgeError('stopped', 'Stopped before all pages were tested');
+    if (o.signal?.aborted) throw new TrueframeError('stopped', 'Stopped before all pages were tested');
     const report = join(at.results, 'index.html');
     writeFileSync(report, html(results));
     return { passed: results.every((r) => r.status === 'pass'), results, report };
@@ -171,16 +171,16 @@ export function approvePageTests(o: { project: string; only?: string[] | undefin
     .map((d) => ({ dir: join(at.results, d.name), ...(JSON.parse(readFileSync(join(at.results, d.name, 'result.json'), 'utf8')) as PageTestResult) }))
     // Results may come from another machine, so nothing in them is trusted as a path.
     .filter((r) => config.pages.some((p) => p.name === r.name));
-  if (!all.length) throw new PixelForgeError('no_results', 'There are no results to approve', 'Run `pixelforge test` first, and look at what it reports.');
+  if (!all.length) throw new TrueframeError('no_results', 'There are no results to approve', 'Run `trueframe test` first, and look at what it reports.');
   // Hidden files get lost when results are downloaded from CI.
   writeFileSync(join(at.results, '.gitignore'), '*\n');
   const open = pick(all, o.only).filter((r) => r.status === 'fail' || r.status === 'new');
   const bad = open.filter((r) => !r.stable);
-  if (bad.length) throw new PixelForgeError('unstable_page', `${bad.map((r) => `${r.name} ${r.size}`).join(', ')} kept changing while captured, so it cannot be a baseline`, 'Nothing was approved. Make the page settle, or test a part of it with rootSelector.');
+  if (bad.length) throw new TrueframeError('unstable_page', `${bad.map((r) => `${r.name} ${r.size}`).join(', ')} kept changing while captured, so it cannot be a baseline`, 'Nothing was approved. Make the page settle, or test a part of it with rootSelector.');
   return open.map((r) => {
-    if (!/^[\w.@-]+\.png$/.test(r.baseline ?? '') || r.baseline!.startsWith('.')) throw new PixelForgeError('bad_results', `${r.dir}/result.json does not name a baseline`);
+    if (!/^[\w.@-]+\.png$/.test(r.baseline ?? '') || r.baseline!.startsWith('.')) throw new TrueframeError('bad_results', `${r.dir}/result.json does not name a baseline`);
     const target = join(at.baselines, r.name, r.baseline!);
-    if (existsSync(join(at.baselines, r.name)) && !realpathSync(join(at.baselines, r.name)).startsWith(at.baselines + sep)) throw new PixelForgeError('path_not_allowed', `${r.name} leads somewhere else through a link`);
+    if (existsSync(join(at.baselines, r.name)) && !realpathSync(join(at.baselines, r.name)).startsWith(at.baselines + sep)) throw new TrueframeError('path_not_allowed', `${r.name} leads somewhere else through a link`);
     const action = existsSync(target) ? 'replaced' as const : 'added' as const;
     mkdirSync(join(at.baselines, r.name), { recursive: true });
     copyFileSync(join(r.dir, 'actual.png'), `${target}.tmp`);

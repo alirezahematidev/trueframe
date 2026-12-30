@@ -1,6 +1,6 @@
-import { buildScene, type SceneNeeds } from '@pixelforge/code-generator';
-import { normalizeNodeId } from '@pixelforge/figma-rest';
-import { PixelForgeError, type Scene, type ScenePart } from '@pixelforge/shared-types';
+import { buildScene, type SceneNeeds } from '@trueframe/code-generator';
+import { normalizeNodeId } from '@trueframe/figma-rest';
+import { TrueframeError, type Scene, type ScenePart } from '@trueframe/shared-types';
 import type { Platform } from './tools.ts';
 
 /** Scenes that can be played, and why others cannot. */
@@ -43,6 +43,6 @@ export async function play({ designs }: Pick<Platform, 'designs'>, designId: str
     p.parts.forEach(settle);
   };
   for (const { scene } of needs) settle(scene.root);
-  if (!needs.length && missing.length) throw new PixelForgeError('nothing_to_play', missing[0]!.reason);
+  if (!needs.length && missing.length) throw new TrueframeError('nothing_to_play', missing[0]!.reason);
   return { designId, scenes: needs.map((n) => n.scene), missing };
 }

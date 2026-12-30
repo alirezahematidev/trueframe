@@ -1,8 +1,10 @@
 name: Release
-# Publishes to npm. See "Releases" in docs/development.md.
+# Publishes to npm, and the extension to the VS Code Marketplace and Open VSX. See "Releases" in docs/development.md.
 on:
   push:
     tags: ['v*']
+  # Started by hand, it builds and tries everything and publishes nothing.
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -24,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The tag is the version
+        if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -31,15 +34,21 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: node scripts/package.ts --portable --check
+      - run: node scripts/package.ts --portable --vscode --check
       - uses: actions/upload-artifact@v4
         with:
           name: core-${{ matrix.target }}
-          path: dist/pixelforge-core-*.tgz
+          path: dist/trueframe-core-*.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-${{ matrix.target }}
+          path: dist/*.vsix
           if-no-files-found: error
 
   publish:
     needs: core
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm
@@ -47,6 +56,17 @@ jobs:
       contents: read
       id-token: write # npm then shows which commit and run a package comes from
     steps:
+      # A version cannot be published twice, so it must not stop halfway.
+      - name: Everything that publishing needs is there
+        run: |
+          for name in NPM_TOKEN VSCE_PAT OVSX_PAT; do test -n "${!name}" || { echo "::error::The secret $name is missing"; missing=1; }; done
+          test "$PRIVATE" = false || { echo "::error::The repository is private, and npm shows where a package comes from only for a public one"; missing=1; }
+          test -z "$missing"
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          PRIVATE: ${{ github.event.repository.private }}
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -58,6 +78,30 @@ jobs:
       - name: Nothing is published without a licence
         run: test -n "$(node -p 'require("./package.json").license || ""')"
       # The cores first: nobody can install a version whose core is not there yet.
-      - run: for f in cores/pixelforge-core-*.tgz dist/pixelforge-[0-9]*.tgz; do npm publish "$f" --access public --provenance; done
+      - run: for f in cores/trueframe-core-*.tgz dist/trueframe-[0-9]*.tgz; do npm publish "$f" --access public --provenance; done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # Its own job: if one place refuses, it can be run again without publishing to npm twice.
+  extension:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: { pattern: extension-*, path: extensions, merge-multiple: true }
+      - name: VS Code Marketplace
+        run: pnpm exec vsce publish --skip-duplicate --packagePath extensions/*.vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      # Where Cursor, Windsurf and VSCodium look.
+      - name: Open VSX
+        run: npx --yes ovsx@1.5.0 publish --skip-duplicate --packagePath extensions/*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}

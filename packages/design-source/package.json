@@ -1,15 +1,15 @@
 {
-  "name": "@pixelforge/design-source",
+  "name": "@trueframe/design-source",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@pixelforge/shared-types": "workspace:*",
-    "@pixelforge/core-client": "workspace:*",
-    "@pixelforge/storage": "workspace:*",
-    "@pixelforge/figma-plugin-bridge": "workspace:*",
-    "@pixelforge/figma-rest": "workspace:*",
-    "@pixelforge/figma-desktop": "workspace:*"
+    "@trueframe/shared-types": "workspace:*",
+    "@trueframe/core-client": "workspace:*",
+    "@trueframe/storage": "workspace:*",
+    "@trueframe/figma-plugin-bridge": "workspace:*",
+    "@trueframe/figma-rest": "workspace:*",
+    "@trueframe/figma-desktop": "workspace:*"
   }
 }

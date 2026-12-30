@@ -17,7 +17,7 @@
       "properties": {
         "autoConnect": {
           "default": true,
-          "description": "Whether starting the dashboard adds PixelForge to .mcp.json and reconnects agents that are running",
+          "description": "Whether starting the dashboard adds Trueframe to .mcp.json and reconnects agents that are running",
           "type": "boolean"
         },
         "tools": {

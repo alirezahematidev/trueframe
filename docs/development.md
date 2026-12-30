@@ -1,9 +1,9 @@
-# Working on PixelForge
+# Working on Trueframe
 
 Rust does what must be exact and fast: parsing designs, geometry, CSS translation and
 image comparison. TypeScript does the rest and starts the core as a child process, which
 answers JSON lines. TypeScript runs directly on Node, so only the dashboard, the Figma
-plugin and the installable package have a build.
+plugin, the extension and the installable package have a build.
 
 ```
 crates/geometry        rectangles, transforms
@@ -29,11 +29,30 @@ packages/agent-workflows    plans, file changes with rollback, dev servers, corr
 packages/agent-runtime      the loop, limits and checks around a model
 packages/platform           settings, and every tool, for all apps below
 
-apps/mcp-server   apps/api   apps/dashboard   apps/figma-plugin   apps/cli
+apps/mcp-server   apps/api   apps/dashboard   apps/figma-plugin   apps/cli   apps/vscode
 ```
 
+## The extension
+
+`apps/vscode` holds no logic of its own about designs. It brings the npm packages along, as they are
+published, and runs them with the Node inside the editor.
+
+1. **Connecting.** Claude Code is given a launcher in `~/.trueframe/editor`, since the folder of an
+   extension changes with every version. VS Code and Cursor are told through their own API.
+2. **Noticing work.** The process that holds the connection to an agent keeps a file about it in
+   `~/.trueframe/agents`. When the agent begins work on a design, its workflow is written there, and the
+   extension opens the dashboard at that workflow. So it does not matter who started the agent.
+3. **One folder of data.** With `TRUEFRAME_ADOPT=1`, which the extension sets, the first call about a
+   design creates `.trueframe` in the app before it is answered. Agent and dashboard then share it.
+4. **The panel.** `dashboard --editor` lets an editor frame the page. The page asks the panel for the
+   clipboard and for links, which do not work by themselves in there.
+
+`pnpm package:vscode` makes `dist/trueframe-vscode-<system>-<version>.vsix`. Try it without touching your own
+editor: `code --user-data-dir /tmp/u --extensions-dir /tmp/x --install-extension <file>`, then start `code` with
+the same two folders. Set `CLAUDE_CONFIG_DIR` and `TRUEFRAME_HOME` too, or it connects your real Claude Code.
+
 What an agent does over MCP is recorded by `agent-work.ts` in `packages/agent-workflows`. It uses
-the same runs and events as a workflow of PixelForge, with `mode: 'agent'`, and only the MCP server
+the same runs and events as a workflow of Trueframe, with `mode: 'agent'`, and only the MCP server
 goes through it. A tool that says something about the work is told to it there.
 
 A new tool goes in `packages/platform/src/tools.ts`, or in `feature.ts` if it leads from a link to a
@@ -46,7 +65,7 @@ The API then says when that changed, whichever process did it. A load must not n
 changes itself, or it never ends. Icons come from [Lucide](https://lucide.dev), by the names
 in `apps/dashboard/src/icons.tsx`.
 
-PixelForge never takes its own sources for an app, so nothing is stored in them.
+Trueframe never takes its own sources for an app, so nothing is stored in them.
 
 ## Checks
 
@@ -61,13 +80,13 @@ node scripts/package.ts --check    # builds the packages, installs them in an em
 ```
 
 The tests imitate Figma and the model provider with local servers, so they need no
-accounts. They prove PixelForge's side only. `.github/workflows/ci.yml` runs the same
+accounts. They prove Trueframe's side only. `.github/workflows/ci.yml` runs the same
 checks on Linux and macOS.
 
 ## Releases
 
-`pixelforge` is the same on every system. The Rust core is compiled for one, so it has a
-package for each: `pixelforge-core-darwin-arm64`, `-darwin-x64`, `-linux-arm64` and
+`trueframe` is the same on every system. The Rust core is compiled for one, so it has a
+package for each: `trueframe-core-darwin-arm64`, `-darwin-x64`, `-linux-arm64` and
 `-linux-x64`. They are optional dependencies, and npm installs the one that fits.
 `pnpm run package` builds both for this machine, in `dist/`.
 
@@ -76,13 +95,23 @@ be the version in `package.json`. Each core is compiled, installed and used on i
 first, and all cores are published before the package that needs them. Before the first
 release:
 
-1. Add a `LICENSE` file, and `license` and `repository` to `package.json`. All packages take
-   them over. A second list, of the licences of what is compiled in, is made by itself.
-2. Make sure that you may publish all five names. If `pixelforge` is not yours to use, change
+1. Check `license` and `repository` in `package.json`, which all packages take over, and `repository` in
+   `apps/vscode/package.json`. npm refuses a package whose `repository` is not where it was built.
+2. Make sure that you may publish all five names. If `trueframe` is not yours to use, change
    it in `scripts/package.ts` and `corePackage()`, and wherever `npx` or `package.json` names
    it: `packages/platform/src/agents.ts` and `home.ts`.
 3. Create the secret `NPM_TOKEN` in the environment `npm` of the repository, and let that
    environment ask for your approval.
+4. Add two more there for the extension: `VSCE_PAT`, a token of the Marketplace publisher
+   `alirezahemmati` with the right *Marketplace › Manage*, and `OVSX_PAT` of open-vsx.org, where the
+   namespace has to exist first: `npx ovsx create-namespace alirezahemmati`.
+
+5. Make the repository public. npm shows where a package comes from only then, and refuses otherwise.
+
+Start the workflow by hand first (`gh workflow run release.yml`): it builds and tries everything on each
+system and publishes nothing. With a tag, it checks that all of the above is there before the first package.
+
+The extension has the version of `package.json` too. It is made for each system on that system.
 
 ## Rules worth knowing
 

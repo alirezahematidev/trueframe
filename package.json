@@ -1,7 +1,13 @@
 {
-  "name": "pixelforge",
+  "name": "trueframe",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "author": "Alireza Hemmati",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alirezahematidev/trueframe.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -9,20 +15,21 @@
   "packageManager": "pnpm@12.4.1",
   "scripts": {
     "build:core": "cargo build --release -p core-service",
-    "typecheck": "tsc --noEmit && pnpm --filter @pixelforge/figma-plugin typecheck",
+    "typecheck": "tsc --noEmit && pnpm --filter @trueframe/figma-plugin typecheck",
     "test:rust": "cargo test --workspace --lib",
     "test": "vitest run",
     "mcp": "node apps/cli/src/main.ts mcp",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings",
-    "lint:dashboard": "pnpm --filter @pixelforge/dashboard lint && pnpm --filter @pixelforge/dashboard format:check",
-    "format:dashboard": "pnpm --filter @pixelforge/dashboard format",
-    "build:dashboard": "pnpm --filter @pixelforge/dashboard build",
+    "lint:dashboard": "pnpm --filter @trueframe/dashboard lint && pnpm --filter @trueframe/dashboard format:check",
+    "format:dashboard": "pnpm --filter @trueframe/dashboard format",
+    "build:dashboard": "pnpm --filter @trueframe/dashboard build",
     "dashboard": "node apps/cli/src/main.ts dashboard",
-    "build:plugin": "pnpm --filter @pixelforge/figma-plugin build",
+    "build:plugin": "pnpm --filter @trueframe/figma-plugin build",
     "doctor": "node apps/cli/src/main.ts doctor",
     "bench": "node benchmarks/run.ts",
     "bench:performance": "node benchmarks/performance.ts",
     "package": "node scripts/package.ts",
+    "package:vscode": "node scripts/package.ts --vscode",
     "schemas": "node scripts/schemas.ts"
   },
   "devDependencies": {
@@ -30,6 +37,7 @@
     "@fontsource/vazirmatn": "^6.0.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^24.0.0",
+    "@vscode/vsce": "4.1.1",
     "playwright": "1.66.1",
     "typescript": "^7.1.2",
     "vite": "8.4.6",
@@ -37,6 +45,6 @@
     "zod": "^4.6.7"
   },
   "bin": {
-    "pixelforge": "./apps/cli/src/main.ts"
+    "trueframe": "./apps/cli/src/main.ts"
   }
 }

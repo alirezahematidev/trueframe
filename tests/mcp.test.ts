@@ -20,7 +20,7 @@ let limited: Client;
 
 async function connect(env: Record<string, string>): Promise<Client> {
   const c = new Client({ name: 'test', version: '1' });
-  await c.connect(new StdioClientTransport({ command: process.execPath, args: [main], env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', PIXELFORGE_FIGMA_DESKTOP: 'off', ...env } }));
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [main], env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', TRUEFRAME_FIGMA_DESKTOP: 'off', ...env } }));
   return c;
 }
 async function call(c: Client, name: string, args: Record<string, unknown> = {}) {
@@ -51,10 +51,10 @@ const s = h.createServer((q, r) => { try { if (q.url.startsWith('/fonts/')) r.en
   const browser = new BrowserRunner();
   figma.state.render = Buffer.from((await browser.capture({ url: `${app.url}/truth`, width: 360, height: 352 })).png);
   await browser.close();
-  const env = { FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_PROJECT_ROOTS: p };
+  const env = { FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_PROJECT_ROOTS: p };
   [full, limited] = await Promise.all([
-    connect({ ...env, PIXELFORGE_DATA: join(dir.path, 'data'), PIXELFORGE_PERMISSIONS: 'write,run,approve-baselines', PIXELFORGE_TOOLS: 'all' }),
-    connect({ PIXELFORGE_DATA: join(dir.path, 'data2'), PIXELFORGE_PROJECT_ROOTS: p, PIXELFORGE_TOOLS: 'all' }),
+    connect({ ...env, TRUEFRAME_DATA: join(dir.path, 'data'), TRUEFRAME_PERMISSIONS: 'write,run,approve-baselines', TRUEFRAME_TOOLS: 'all' }),
+    connect({ TRUEFRAME_DATA: join(dir.path, 'data2'), TRUEFRAME_PROJECT_ROOTS: p, TRUEFRAME_TOOLS: 'all' }),
   ]);
 });
 afterAll(async () => {
@@ -75,7 +75,7 @@ test('every tool has a description and a closed input schema', async () => {
 test('an agent is offered the few tools that a link needs, and works in the app it was started in', async () => {
   const c = new Client({ name: 'test', version: '1' });
   const cwd = join(dir.path, 'shop');
-  await c.connect(new StdioClientTransport({ command: process.execPath, args: [main], cwd, env: { PATH: process.env['PATH'] ?? '', HOME: join(dir.path, 'nobody'), FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url, PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_HOME: join(dir.path, 'home3') } }));
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [main], cwd, env: { PATH: process.env['PATH'] ?? '', HOME: join(dir.path, 'nobody'), FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url, TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_HOME: join(dir.path, 'home3') } }));
   try {
     const { tools } = await c.listTools();
     const names = tools.map((t) => t.name);
@@ -92,7 +92,7 @@ test('an agent is offered the few tools that a link needs, and works in the app 
     // Nobody named the project, and nothing was set up in it.
     const place = await call(c, 'project_locate_design', { design: URL_, words: ['add to cart button'] });
     expect(place.body.places[0].file).toBe('src/components/Button.jsx');
-    expect(existsSync(join(cwd, '.pixelforge'))).toBe(false);
+    expect(existsSync(join(cwd, '.trueframe'))).toBe(false);
     expect((await call(c, 'project_locate_design', { design: URL_, project: dir.path })).body.error.code).toBe('project_not_allowed');
   } finally { await c.close(); }
   expect(full.getInstructions()).toContain('implementation_run_workflow');

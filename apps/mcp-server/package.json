@@ -1,16 +1,16 @@
 {
-  "name": "@pixelforge/mcp-server",
+  "name": "@trueframe/mcp-server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@pixelforge/platform": "workspace:*",
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/platform": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "zod": "^4.6.7"
   },
   "bin": {
-    "pixelforge-mcp": "./src/main.ts"
+    "trueframe-mcp": "./src/main.ts"
   },
   "exports": "./src/main.ts"
 }

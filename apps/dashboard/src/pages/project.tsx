@@ -1,5 +1,5 @@
-import type { ComponentInfo, ProjectProfile, ProjectToken } from '@pixelforge/project-analyzer';
-import type { Page as Paged } from '@pixelforge/shared-types';
+import type { ComponentInfo, ProjectProfile, ProjectToken } from '@trueframe/project-analyzer';
+import type { Page as Paged } from '@trueframe/shared-types';
 import { useEffect, useState } from 'react';
 
 import { go, href, tool, useLive, useLoad } from '../api.ts';

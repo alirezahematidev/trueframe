@@ -1,4 +1,4 @@
-import type { Device, DesignNode, DevicePart, Rect } from '@pixelforge/shared-types';
+import type { Device, DesignNode, DevicePart, Rect } from '@trueframe/shared-types';
 import type { Css, ElementNode, Reuse } from './tree.ts';
 
 /** Room for what a phone or a browser draws at the edges of the page. */

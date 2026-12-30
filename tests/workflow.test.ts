@@ -26,7 +26,7 @@ test('from a link to verified code, with a trail of what happened', async () => 
   expect(new Set(h.store.listArtifacts(r.sessionId).map((a) => a.kind))).toEqual(new Set(['reference', 'plan', 'checkpoint', 'screenshot', 'heatmap', 'overlay', 'difference', 'report']));
   // The names that tie elements to the design were only for the comparison.
   const html = () => readFileSync(join(dir.path, 'product-card.html'), 'utf8');
-  expect(html()).not.toContain('data-pixelforge');
+  expect(html()).not.toContain('data-trueframe');
   expect(r.undo).toHaveLength(2);
   for (const c of r.undo) rollback(h.store, c, () => {});
   expect(existsSync(join(dir.path, 'product-card.html'))).toBe(false);
@@ -96,7 +96,7 @@ test('a design or project that cannot be used fails with a reason', async () => 
   w.resume(r.runId);
   await w.wait(r.runId, 30_000);
   expect(messages(r.runId).filter((m) => /temporary/.test(m))).toEqual([...preview, ...preview]);
-  const left = () => readdirSync(dir.path, { recursive: true }).filter((f) => String(f).includes('pixelforge-preview'));
+  const left = () => readdirSync(dir.path, { recursive: true }).filter((f) => String(f).includes('trueframe-preview'));
   expect(left()).toEqual([]);
   // A killed run cannot tidy up; the next one does it.
   const { applyChanges } = await import('../packages/agent-workflows/src/index.ts');

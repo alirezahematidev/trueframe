@@ -1,11 +1,11 @@
 {
-  "name": "@pixelforge/browser-runner",
+  "name": "@trueframe/browser-runner",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@pixelforge/shared-types": "workspace:*",
+    "@trueframe/shared-types": "workspace:*",
     "playwright": "1.66.1"
   }
 }

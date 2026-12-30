@@ -1,6 +1,6 @@
 {
-  "name": "PixelForge",
-  "id": "pixelforge-local",
+  "name": "Trueframe",
+  "id": "trueframe-local",
   "api": "1.0.0",
   "main": "dist/code.js",
   "ui": "ui.html",
@@ -11,6 +11,6 @@
   "networkAccess": {
     "allowedDomains": ["none"],
     "devAllowedDomains": ["http://localhost:4777"],
-    "reasoning": "Sends the selected frame to PixelForge on this computer, and nowhere else."
+    "reasoning": "Sends the selected frame to Trueframe on this computer, and nowhere else."
   }
 }

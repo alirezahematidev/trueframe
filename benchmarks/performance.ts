@@ -11,7 +11,7 @@ const document = (n: number) => build({ id: '1:1', name: 'Large', type: 'FRAME',
   children: Array.from({ length: 9 }, (_, k): Spec => ({ id: `${3 + k}:${i}`, name: `Text ${k}`, type: 'TEXT', at: [8 + k * 150, 8, 140, 20], characters: `Item ${i}.${k}`, style: type(14, 400, 20), fills: solid(k % 2 ? '#0F172A' : '#64748B') })),
 })) });
 
-const dir = mkdtempSync(join(tmpdir(), 'pixelforge-perf-'));
+const dir = mkdtempSync(join(tmpdir(), 'trueframe-perf-'));
 const core = new CoreClient();
 const browser = await chromium.launch();
 const rows: Record<string, { ms: number }> = {};

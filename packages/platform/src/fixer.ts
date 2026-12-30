@@ -1,38 +1,29 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alive, describeRun, fixInput, fixPrompt, fixView, joined, sourceOf, type FixInput, type FixRequest, type FixView } from '@pixelforge/agent-workflows';
-import { assertAllowedUrl } from '@pixelforge/browser-runner';
-import { authorizeProject } from '@pixelforge/project-analyzer';
-import { PixelForgeError } from '@pixelforge/shared-types';
-import { lines } from '@pixelforge/shared-types/lines';
-import type { Fix, Store } from '@pixelforge/storage';
+import { alive, describeRun, fixInput, fixPrompt, fixView, joined, sourceOf, type FixInput, type FixRequest, type FixView } from '@trueframe/agent-workflows';
+import { assertAllowedUrl } from '@trueframe/browser-runner';
+import { authorizeProject } from '@trueframe/project-analyzer';
+import { TrueframeError } from '@trueframe/shared-types';
+import { lines } from '@trueframe/shared-types/lines';
+import type { Fix, Store } from '@trueframe/storage';
+import { findClaude } from './claude.ts';
 import type { Config } from './config.ts';
+import { AS_NODE } from './home.ts';
 
 /** An agent that goes on for longer is lost. */
 const LONGEST_MS = 45 * 60_000;
 /** An agent that did something so short a time ago is still at it. */
 const QUIET_MS = 60_000;
-/** What it may use besides PixelForge. Nothing that runs a program or reaches the network. */
+/** What it may use besides Trueframe. Nothing that runs a program or reaches the network. */
 const TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
 
-/** Claude Code on this machine, or `null`. `PIXELFORGE_CLAUDE` names another file, or is "off". */
-export function findClaude(env: NodeJS.ProcessEnv = process.env): string | null {
-  const works = (f: string) => { try { accessSync(f, constants.X_OK); return statSync(f).isFile(); } catch { return false; } };
-  const own = env['PIXELFORGE_CLAUDE'];
-  if (own) return own !== 'off' && isAbsolute(own) && works(own) ? own : null;
-  const home = env['HOME'] ?? homedir();
-  const name = process.platform === 'win32' ? 'claude.exe' : 'claude';
-  // An editor starts programs with a shorter PATH than a terminal has.
-  return [...(env['PATH'] ?? '').split(delimiter).filter(isAbsolute), join(home, '.local/bin'), join(home, '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'].map((d) => join(d, name)).find(works) ?? null;
-}
-/** The program that serves the tools: this very PixelForge, whatever the project has installed. */
+/** The program that serves the tools: this very Trueframe, whatever the project has installed. */
 function ownProgram(): string {
   const here = fileURLToPath(import.meta.url);
-  const found = [join(dirname(here), 'pixelforge.js'), join(dirname(here), '../../../apps/cli/src/main.ts')].find((f) => existsSync(f));
-  if (!found) throw new PixelForgeError('internal', 'PixelForge does not find its own program');
+  const found = [join(dirname(here), 'trueframe.js'), join(dirname(here), '../../../apps/cli/src/main.ts')].find((f) => existsSync(f));
+  if (!found) throw new TrueframeError('internal', 'Trueframe does not find its own program');
   return found;
 }
 type Json = Record<string, unknown>;
@@ -62,12 +53,12 @@ export class Fixer {
   async add(r: FixRequest, o: { anyway?: boolean } = {}): Promise<FixView> {
     const [store, source] = [this.#store, sourceOf(r)];
     const input = fixInput(store, r, this.#config.root);
-    if (!findClaude()) throw new PixelForgeError('no_agent', 'Claude Code was not found on this computer', 'Install it, or copy the request and give it to your own agent.');
-    if (!input.project) throw new PixelForgeError('no_app', 'It is not known which project this belongs to', 'Open the project first.');
+    if (!findClaude()) throw new TrueframeError('no_agent', 'Claude Code was not found on this computer', 'Install it, or copy the request and give it to your own agent.');
+    if (!input.project) throw new TrueframeError('no_app', 'It is not known which project this belongs to', 'Open the project first.');
     input.project = authorizeProject(input.project, this.#config.projectRoots);
     if ('run' in r) {
       const { agent, updatedAt } = describeRun(store, r.run);
-      if (agent && !agent.done && agent.connected && (agent.now.length || Date.now() - Date.parse(updatedAt) < QUIET_MS)) throw new PixelForgeError('agent_at_work', 'An agent is working on this right now', 'Two at once would undo what the other does. Wait until it is done.');
+      if (agent && !agent.done && agent.connected && (agent.now.length || Date.now() - Date.parse(updatedAt) < QUIET_MS)) throw new TrueframeError('agent_at_work', 'An agent is working on this right now', 'Two at once would undo what the other does. Wait until it is done.');
     }
     if (!o.anyway) await this.#answers([...new Set(input.checks.map((c) => c.url))]);
     this.#tidy();
@@ -86,7 +77,7 @@ export class Fixer {
     const f = store.getFix(id);
     if (this.#now?.id === id) { const { end, over } = this.#now; end('stopped', null); await over; }
     else if (f.status === 'queued' || !alive(f.owner)) store.updateFix(id, { status: 'stopped' }, ['queued', 'running']);
-    else if (f.status === 'running') throw new PixelForgeError('elsewhere', 'Another PixelForge started this', 'Stop it in the dashboard where it was started.');
+    else if (f.status === 'running') throw new TrueframeError('elsewhere', 'Another Trueframe started this', 'Stop it in the dashboard where it was started.');
     return fixView(store, store.getFix(id), alive);
   }
   /** Before a workflow is deleted: nobody shall go on with what is gone. */
@@ -97,19 +88,19 @@ export class Fixer {
     this.#closed = true;
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    for (const f of this.#store.listFixes({ open: true })) if (f.owner === process.pid && f.status === 'queued') this.#store.updateFix(f.id, { status: 'stopped', error: 'PixelForge was closed' }, ['queued']);
-    if (this.#now) { const { end, over } = this.#now; end('stopped', 'PixelForge was closed'); await over; }
+    for (const f of this.#store.listFixes({ open: true })) if (f.owner === process.pid && f.status === 'queued') this.#store.updateFix(f.id, { status: 'stopped', error: 'Trueframe was closed' }, ['queued']);
+    if (this.#now) { const { end, over } = this.#now; end('stopped', 'Trueframe was closed'); await over; }
   }
 
   /** Nothing can be measured on a page that is not there. */
   async #answers(urls: string[]): Promise<void> {
     for (const url of urls) {
       assertAllowedUrl(url, this.#config.allowedHosts);
-      await fetch(url, { signal: AbortSignal.timeout(20_000), redirect: 'manual' }).then((r) => r.body?.cancel(), () => { throw new PixelForgeError('page_gone', `${url} does not answer`, 'The agent measures its work on this page. Start your app, then try again. A page that PixelForge only made for a comparison is gone after it: compare a page of your app instead.'); });
+      await fetch(url, { signal: AbortSignal.timeout(20_000), redirect: 'manual' }).then((r) => r.body?.cancel(), () => { throw new TrueframeError('page_gone', `${url} does not answer`, 'The agent measures its work on this page. Start your app, then try again. A page that Trueframe only made for a comparison is gone after it: compare a page of your app instead.'); });
     }
   }
-  /** One whose PixelForge is gone would block all others. */
-  #tidy(): void { for (const f of this.#store.listFixes({ open: true })) if (!alive(f.owner)) this.#store.updateFix(f.id, { status: 'stopped', error: 'PixelForge was closed before it was finished' }, ['queued', 'running']); }
+  /** One whose Trueframe is gone would block all others. */
+  #tidy(): void { for (const f of this.#store.listFixes({ open: true })) if (!alive(f.owner)) this.#store.updateFix(f.id, { status: 'stopped', error: 'Trueframe was closed before it was finished' }, ['queued', 'running']); }
   #next(): void {
     if (this.#closed || this.#now) return;
     clearTimeout(this.#timer);
@@ -117,7 +108,7 @@ export class Fixer {
     const mine = this.#store.listFixes({ open: true }).filter((f) => f.status === 'queued' && f.owner === process.pid).at(-1);
     if (!mine) return;
     if (this.#store.claimFix(mine.id)) { this.#start(this.#store.getFix(mine.id)); return; }
-    // Another PixelForge has one running in the same project.
+    // Another Trueframe has one running in the same project.
     this.#timer = setTimeout(() => { this.#timer = undefined; this.#tidy(); this.#next(); }, 2000);
   }
   #start(f: Fix): void {
@@ -144,7 +135,7 @@ export class Fixer {
       this.#next();
     };
     // Set by a Claude Code that this was started from. The new one is no part of it.
-    const { CLAUDECODE: _, CLAUDE_CODE_ENTRYPOINT: _e, CLAUDE_CODE_SSE_PORT: _p, CLAUDE_CODE_SESSION_ID: _s, PIXELFORGE_AGENT: _a, ...env } = process.env;
+    const { CLAUDECODE: _, CLAUDE_CODE_ENTRYPOINT: _e, CLAUDE_CODE_SSE_PORT: _p, CLAUDE_CODE_SESSION_ID: _s, TRUEFRAME_AGENT: _a, ...env } = process.env;
     const limit = setTimeout(() => end('failed', 'It did not come to an end, so it was stopped'), LONGEST_MS);
     limit.unref();
     let child: ChildProcess;
@@ -156,9 +147,9 @@ export class Fixer {
     };
     try {
       // The same data as here, and a server that knows the project, also where none is open in the dashboard.
-      const where = this.#config.root ? { PIXELFORGE_APP: this.#config.root } : { PIXELFORGE_APP: input.project, PIXELFORGE_DATA: this.#config.dataDir };
-      const servers = { mcpServers: { pixelforge: { type: 'stdio', command: process.execPath, args: [ownProgram(), 'mcp'], env: { PIXELFORGE_FIX: f.id, ...where, PIXELFORGE_TOOLS: 'focused' } } } };
-      child = spawn(findClaude() ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', JSON.stringify(servers), '--permission-mode', 'acceptEdits', '--tools', TOOLS.join(','), '--allowedTools', 'mcp__pixelforge'], { cwd: input.project, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const where = this.#config.root ? { TRUEFRAME_APP: this.#config.root } : { TRUEFRAME_APP: input.project, TRUEFRAME_DATA: this.#config.dataDir };
+      const servers = { mcpServers: { trueframe: { type: 'stdio', command: process.execPath, args: [ownProgram(), 'mcp'], env: { ...AS_NODE, TRUEFRAME_FIX: f.id, ...where, TRUEFRAME_TOOLS: 'focused' } } } };
+      child = spawn(findClaude() ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', JSON.stringify(servers), '--permission-mode', 'acceptEdits', '--tools', TOOLS.join(','), '--allowedTools', 'mcp__trueframe'], { cwd: input.project, env, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { queueMicrotask(() => finish('failed', (e as Error).message)); this.#now = { id: f.id, child: undefined as never, end: () => undefined, over: done }; return; }
     this.#now = { id: f.id, child, end, over: done };
     child.stdin!.on('error', () => { /* it has stopped; "close" says so */ });
@@ -195,5 +186,5 @@ function doing(name: string, a: Json, root: string): string | null {
   if (name === 'Glob' || name === 'Grep') return 'Searching the code';
   if (name.includes('visual_')) return 'Measuring on the page';
   if (name.includes('locate_design')) return 'Looking for the code it belongs to';
-  return name.startsWith('mcp__pixelforge__') ? 'Reading the design' : null;
+  return name.startsWith('mcp__trueframe__') ? 'Reading the design' : null;
 }

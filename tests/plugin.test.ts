@@ -23,7 +23,7 @@ let figma: Awaited<ReturnType<typeof mockFigma>>;
 let png: Buffer;
 let browser: Browser;
 const open: { p: Platform; api?: Api }[] = [];
-const platform = async (name: string, env: Record<string, string> = {}) => { const p = await createPlatform(loadConfig({ PIXELFORGE_DATA: join(dir.path, name), PIXELFORGE_FIGMA_DESKTOP: 'off', ...env }, dir.path)); open.push({ p }); return p; };
+const platform = async (name: string, env: Record<string, string> = {}) => { const p = await createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir.path, name), TRUEFRAME_FIGMA_DESKTOP: 'off', ...env }, dir.path)); open.push({ p }); return p; };
 beforeAll(async () => {
   dir = tempDir();
   execFileSync(process.execPath, ['build.ts'], { cwd: plugin, stdio: 'ignore' });
@@ -82,7 +82,7 @@ test('from a selection in Figma to an opened design, with its variables', async 
 });
 
 test('fills what the REST API may not read, and never overrides what it says', async () => {
-  const p = await platform('merged', { FIGMA_TOKEN: 'secret', PIXELFORGE_FIGMA_BASE_URL: figma.url });
+  const p = await platform('merged', { FIGMA_TOKEN: 'secret', TRUEFRAME_FIGMA_BASE_URL: figma.url });
   expect((await (await p.designs.graph((await p.designs.open(URL_)).id)).node('10:3')).tokens[0]).toMatchObject({ name: null });
   const s = snapshot();
   (s.node.document as any).children[0].cornerRadius = 40;

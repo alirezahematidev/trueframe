@@ -23,8 +23,8 @@ function platform(name: string, settings?: object, files: Record<string, string>
   const root = join(dir.path, name);
   htmlProject(root);
   writeFiles(root, files);
-  if (settings) writeFileSync(join(root, 'pixelforge.config.json'), JSON.stringify(settings));
-  const p = createPlatform(loadConfig({ PIXELFORGE_HOME: join(dir.path, `${name}-home`), PIXELFORGE_FIGMA_DESKTOP: 'off', PIXELFORGE_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: 'secret' }, root, { root }));
+  if (settings) writeFileSync(join(root, 'trueframe.config.json'), JSON.stringify(settings));
+  const p = createPlatform(loadConfig({ TRUEFRAME_HOME: join(dir.path, `${name}-home`), TRUEFRAME_FIGMA_DESKTOP: 'off', TRUEFRAME_FIGMA_BASE_URL: figma.url, FIGMA_TOKEN: 'secret' }, root, { root }));
   open.push(p);
   return { root, call: async (tool: string, args: object = {}) => { const r = await p.tools.get(tool)!.run({ design, ...args }); const text = (r.content[0] as { text: string }).text; expect(r.isError, text).toBeFalsy(); return JSON.parse(text); } };
 }
