@@ -102,14 +102,14 @@ release:
    it: `packages/platform/src/agents.ts` and `home.ts`.
 3. Create the secret `NPM_TOKEN` in the environment `npm` of the repository, and let that
    environment ask for your approval.
-4. Add two more there for the extension: `VSCE_PAT`, a token of the Marketplace publisher
-   `alirezahemmati` with the right *Marketplace › Manage*, and `OVSX_PAT` of open-vsx.org, where the
-   namespace has to exist first: `npx ovsx create-namespace alirezahemmati`.
-
+4. For the extension, let the Marketplace trust the workflow: on the page of the publisher `alirezahemmati`,
+   under *Trusted Publishing*, create a policy with the owner and name of the repository, the file
+   `release.yml` and the environment `npm`. No token is needed. Open VSX needs one, in the secret
+   `OVSX_PAT`, and the namespace: `npx ovsx create-namespace alirezahemmati`.
 5. Make the repository public. npm shows where a package comes from only then, and refuses otherwise.
 
 Start the workflow by hand first (`gh workflow run release.yml`): it builds and tries everything on each
-system and publishes nothing. With a tag, it checks that all of the above is there before the first package.
+system, tries every login, and publishes nothing. With a tag, it does the same before the first package.
 
 The extension has the version of `package.json` too. It is made for each system on that system.
 

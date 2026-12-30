@@ -46,8 +46,41 @@ jobs:
           path: dist/*.vsix
           if-no-files-found: error
 
+  # A version cannot be published twice, so everything is tried before the first package. Nothing is changed here.
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org' }
+      - run: pnpm install --frozen-lockfile
+      - name: The repository is public, or npm refuses to show where a package comes from
+        run: test "$PRIVATE" = false
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+      - name: npm knows the token
+        if: ${{ !cancelled() }}
+        run: npm whoami
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Open VSX knows the token and the namespace
+        if: ${{ !cancelled() }}
+        run: npx --yes ovsx@1.5.0 verify-pat alirezahemmati
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      # What `vsce publish --oidc` does first. The credential it gets is thrown away.
+      - name: The Marketplace trusts this workflow
+        if: ${{ !cancelled() }}
+        run: node -e "require('@vscode/vsce/out/oidc').getOIDCCredential('alirezahemmati').then(() => console.log('Trusted'), (e) => { console.error(e.message); process.exit(1); })"
+
   publish:
-    needs: core
+    needs: [core, ready]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -56,17 +89,6 @@ jobs:
       contents: read
       id-token: write # npm then shows which commit and run a package comes from
     steps:
-      # A version cannot be published twice, so it must not stop halfway.
-      - name: Everything that publishing needs is there
-        run: |
-          for name in NPM_TOKEN VSCE_PAT OVSX_PAT; do test -n "${!name}" || { echo "::error::The secret $name is missing"; missing=1; }; done
-          test "$PRIVATE" = false || { echo "::error::The repository is private, and npm shows where a package comes from only for a public one"; missing=1; }
-          test -z "$missing"
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-          PRIVATE: ${{ github.event.repository.private }}
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -88,6 +110,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm
+    permissions:
+      contents: read
+      id-token: write # the Marketplace trusts this workflow instead of a token
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -97,11 +122,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: extension-*, path: extensions, merge-multiple: true }
       - name: VS Code Marketplace
-        run: pnpm exec vsce publish --skip-duplicate --packagePath extensions/*.vsix
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath extensions/*.vsix
       # Where Cursor, Windsurf and VSCodium look.
       - name: Open VSX
+        if: ${{ !cancelled() }}
         run: npx --yes ovsx@1.5.0 publish --skip-duplicate --packagePath extensions/*.vsix
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
