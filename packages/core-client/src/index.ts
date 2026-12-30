@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
-  findDevice, noDevice, PixelForgeError, type BehaviourNode, type CompareOptions, type DesignNode, type Device, type GraphSummary, type IgnoredArea, type ImageInfo, type ImageReport,
+  findDevice, noDevice, PixelForgeError, type BehaviourNode, type CompareOptions, type Covers, type DesignNode, type Device, type GraphSummary, type IgnoredArea, type ImageInfo, type ImageReport,
   type Page, type Rect, type Region, type Row,
 } from '@pixelforge/shared-types';
 import { lines } from '@pixelforge/shared-types/lines';
@@ -101,9 +101,11 @@ export class CoreClient {
   imageInfo(path: string) { return this.call<ImageInfo>('image.info', { path }); }
   /** Lightness in a grid over each region, to tell whether things of different sizes have a similar shape. `null`: outside the image. */
   sampleImage(p: { path: string; regions: { id: string; rect: Rect }[]; columns: number; rows: number }) { return this.call<(number[] | null)[]>('image.sample', p); }
-  compareImages(p: { reference: string; actual: string; outDir?: string; regions?: { id: string; rect: Rect }[]; ignore?: IgnoredArea[]; options?: CompareOptions }) {
-    return this.call<{ report: ImageReport; artifacts: { heatmap: string; overlay: string; mask: string } | null }>('image.compare', p);
+  compareImages(p: { reference: string; actual: string; outDir?: string; regions?: { id: string; rect: Rect }[]; ignore?: IgnoredArea[]; covers?: Covers; options?: CompareOptions }) {
+    return this.call<{ report: ImageReport; artifacts: { heatmap: string; overlay: string; mask: string; /** Both images with their pictures covered, when any were. */ covered?: { reference: string; actual: string } } | null }>('image.compare', p);
   }
+  /** Writes an image to `out` with these areas covered in the gray that comparisons use. */
+  coverImage(p: { path: string; areas: IgnoredArea[]; out: string }) { return this.call<{ path: string }>('image.cover', p); }
   buildGraph(p: { graphId: string; responsePath: string; variablesPath?: string }) { this.#devices.delete(p.graphId); return this.call<GraphSummary>('graph.build', p); }
   graph(graphId: string) {
     const call = <T>(m: string, p: object = {}) => this.call<T>(`graph.${m}`, { graphId, ...p });

@@ -140,7 +140,7 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
 
   const routes: [method: string, path: RegExp, run: (m: RegExpExecArray, req: IncomingMessage, url: URL) => unknown][] = [
     ['GET', /^\/api\/overview$/, () => { const names = new Map(store.recentDesigns(500, { versions: true }).map((d) => [d.id, d.name])); const ofAgents = new Set(store.listRuns(200).filter((r) => r.input['mode'] === 'agent').map((r) => r.sessionId)); return {
-      project: project(), projects: known(), designs: store.recentDesigns(12), runs: store.listRuns(30).map((r) => { const d = describeRun(store, r.id); return { runId: d.runId, agent: d.agent && { title: d.agent.title, client: d.agent.client, done: d.agent.done, connected: d.agent.connected, now: d.agent.now.at(-1)?.does ?? null, result: d.agent.result, states: d.agent.states }, status: d.status, stage: d.stage, interrupted: d.interrupted, verdict: d.verdict, visibleDifferencePercent: d.visibleDifferencePercent, reportId: d.reportId, pictures: pictures(d.reportId) ?? d.parts?.checks.find((c) => c.pictures)?.pictures ?? null, component: d.component?.name ?? d.parts?.name ?? null, project: r.input['project'], design: d.designId ?? r.input['design'], designName: names.get(d.designId ?? '') ?? null, pending: d.approvals.filter((a) => a.status === 'pending').length, createdAt: d.createdAt, updatedAt: d.updatedAt, error: d.error }; }),
+      project: project(), projects: known(), designs: store.recentDesigns(12), runs: store.listRuns(30).map((r) => { const d = describeRun(store, r.id, { brief: true }); return { runId: d.runId, agent: d.agent && { title: d.agent.title, client: d.agent.client, done: d.agent.done, connected: d.agent.connected, now: d.agent.now.at(-1)?.does ?? null, result: d.agent.result, states: d.agent.states }, status: d.status, stage: d.stage, interrupted: d.interrupted, verdict: d.verdict, visibleDifferencePercent: d.visibleDifferencePercent, reportId: d.reportId, pictures: pictures(d.reportId) ?? d.parts?.checks.find((c) => c.pictures)?.pictures ?? null, component: d.component?.name ?? d.parts?.name ?? null, project: r.input['project'], design: d.designId ?? r.input['design'], designName: names.get(d.designId ?? '') ?? null, pending: d.approvals.filter((a) => a.status === 'pending').length, createdAt: d.createdAt, updatedAt: d.updatedAt, error: d.error }; }),
       tests: store.recentArtifacts('report', 15).map((a) => ({ reportId: a.id, sessionId: a.sessionId, createdAt: a.createdAt, pictures: pictures(a.id), ...a.meta })), sessions: store.listSessions(40).filter((s) => !ofAgents.has(s.id)).slice(0, 20), agents: listAgents(config).filter((a) => a.state !== 'failed').map((a) => ({ id: a.id, client: a.client })), lastEvent: store.lastEventSeq(),
     }; }],
     ['POST', /^\/api\/tool\/([a-z_]+)$/, async (m, req) => {
@@ -156,26 +156,34 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     // Deleting is a person's decision too. What it would take away is told first.
     ['GET', /^\/api\/removal$/, (_m, _req, url) => {
       const [run, design, root] = ['run', 'design', 'project'].map((k) => url.searchParams.get(k));
-      if (run) return aboutRun({ store }, run, describeRun(store, run));
+      if (run) return aboutRun({ store }, run, describeRun(store, run, { brief: true }));
       if (design) return aboutDesign({ store }, design);
       if (root) return { ...aboutProject(root, config.home), open: root === config.root };
       throw new PixelForgeError('bad_request', 'Say what: run, design or project');
     }],
     ['POST', /^\/api\/remove$/, async (_, req) => {
       const a = z.union([z.strictObject({ run: z.string().max(100) }), z.strictObject({ design: z.string().max(2000), work: z.boolean() }), z.strictObject({ project: z.string().max(4000), data: z.boolean() })]).parse(await read(req, 10_000));
-      if ('run' in a) return now.workflows.remove(a.run);
+      if ('run' in a) { await now.fixes.leave(a.run); return now.workflows.remove(a.run); }
       if ('design' in a) return deleteDesign(now, a.design, { work: a.work });
       return removeProject(a.project, a.data);
     }],
     // Nothing an agent needs: it reads design_get_prototype.
     ['POST', /^\/api\/play$/, async (_, req) => { const a = z.strictObject({ design: z.string().max(2000), nodes: z.array(z.string().max(500)).min(1).max(60) }).parse(await read(req, 100_000)); return play(now, (await now.open(a.design)).id, a.nodes); }],
-    ['GET', /^\/api\/run\/([\w-]+)$/, (m) => { const d = describeRun(store, m[1]!); return { ...d, pictures: pictures(d.reportId), events: store.listEvents({ runId: m[1]!, limit: 2000 }) }; }],
+    ['GET', /^\/api\/run\/([\w-]+)$/, (m) => { const d = describeRun(store, m[1]!); return { ...d, pictures: pictures(d.reportId), fixes: [...now.fixes.list(`run:${d.runId}`), ...(d.reportId ? now.fixes.list(`report:${d.reportId}`) : [])].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)), fixOf: now.fixes.of(d.runId), fixer: now.fixes.agent, events: store.listEvents({ runId: m[1]!, limit: 2000 }) }; }],
     ['GET', /^\/api\/report\/([\w-]+)$/, (m) => {
       const a = store.getArtifact(m[1]!);
       if (a.kind !== 'report') throw new PixelForgeError('not_a_report', `${a.id} is a ${a.kind}`);
-      return { reportId: a.id, sessionId: a.sessionId, ...(JSON.parse(readFileSync(a.path, 'utf8')) as object), iterations: a.sessionId ? store.listIterations(a.sessionId).map(({ summary: { regions: _, ...summary }, ...i }) => ({ ...i, summary })) : [] };
+      return { reportId: a.id, sessionId: a.sessionId, fixes: now.fixes.list(`report:${a.id}`), fixer: now.fixes.agent, ...(JSON.parse(readFileSync(a.path, 'utf8')) as object), iterations: a.sessionId ? store.listIterations(a.sessionId).map(({ summary: { regions: _, ...summary }, ...i }) => ({ ...i, summary })) : [] };
     }],
     ['POST', /^\/api\/approval\/([\w-]+)$/, async (m, req) => store.decideApproval(m[1]!, z.strictObject({ decision: z.enum(['approved', 'rejected']) }).parse(await read(req, 1000)).decision, 'dashboard')],
+    // Starting an agent that changes files is a person's decision. Which differences there are is read here, never sent.
+    ['POST', /^\/api\/fix$/, async (_, req) => {
+      const ids = z.array(z.string().max(3000)).min(1).max(2000).optional();
+      const wanted = { run: z.strictObject({ run: z.string().max(100), only: z.array(z.strictObject({ node: z.string().max(500), kind: z.enum(['component', 'frame', 'behaviour']), ids })).min(1).max(100).optional() }), report: z.strictObject({ report: z.string().max(100), ids }) };
+      const { about, words, anyway } = z.strictObject({ about: z.union([wanted.run, wanted.report]), words: z.boolean().default(false), anyway: z.boolean().default(false) }).parse(await read(req, MAX_JSON));
+      return words ? { text: now.fixes.text(about) } : now.fixes.add(about, { anyway });
+    }],
+    ['POST', /^\/api\/fix\/([\w-]+)\/stop$/, async (m, req) => { await read(req, 1000); return now.fixes.stop(m[1]!); }],
     ['GET', /^\/api\/baselines$/, () => store.listBaselines()],
     ['POST', /^\/api\/baseline\/([\w-]+)\/approve$/, async (m, req) => { await read(req, 1000); return store.approveBaseline(m[1]!); }],
     ['GET', /^\/api\/folders$/, (_m, _req, url) => listFolders(config, url.searchParams.get('path') ?? '', url.searchParams.has('near'))],

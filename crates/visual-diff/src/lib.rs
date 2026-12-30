@@ -13,7 +13,7 @@ pub mod regions;
 mod render;
 mod sample;
 
-pub use ignore::{Area, Shape};
+pub use ignore::{Area, Covers, Shape, COVER};
 pub use image_io::{load, ImageInfo};
 pub use sample::sample;
 
@@ -88,13 +88,29 @@ pub struct Artifacts {
     pub heatmap: String,
     pub overlay: String,
     pub mask: String,
+    /// Both images with their pictures covered, when any were.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covered: Option<Pair>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Pair {
+    pub reference: String,
+    pub actual: String,
 }
 
 pub fn compare(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, ImageInfo), named: &[NamedRegion], ignore: &[Area], o: &Options) -> (Report, metrics::Maps) {
+    compare_covered(reference, actual, info, named, ignore, None, o)
+}
+
+fn compare_covered(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, ImageInfo), named: &[NamedRegion], ignore: &[Area], covers: Option<&Covers>, o: &Options) -> (Report, metrics::Maps) {
     let a = image_io::flatten(reference, o.background);
     let mut b = image_io::flatten(actual, o.background);
     let (w, h) = (a.width().max(b.width()) as usize, a.height().max(b.height()) as usize);
-    let left_out = ignore::mask(ignore, w, h);
+    let mut left_out = ignore::mask(ignore, w, h);
+    if let Some(gray) = covers.map(|c| c.in_both(w, h)).filter(|g| g.contains(&true)) {
+        left_out = Some(match left_out { None => gray, Some(m) => m.iter().zip(&gray).map(|(a, b)| *a || *b).collect() });
+    }
     // Windows and edges next to an area that is left out must not see what is in it.
     if let Some(m) = &left_out {
         for (x, y, p) in b.enumerate_pixels_mut().filter(|(x, y, _)| m[*y as usize * w + *x as usize]) {
@@ -123,12 +139,21 @@ pub fn compare(reference: &RgbaImage, actual: &RgbaImage, info: (ImageInfo, Imag
     (report, maps)
 }
 
-pub fn compare_files(reference: &Path, actual: &Path, out: Option<&Path>, named: &[NamedRegion], ignore: &[Area], o: &Options) -> Result<(Report, Option<Artifacts>), DiffError> {
+pub fn compare_files(reference: &Path, actual: &Path, out: Option<&Path>, named: &[NamedRegion], ignore: &[Area], covers: &Covers, o: &Options) -> Result<(Report, Option<Artifacts>), DiffError> {
     let (ra, rb) = rayon::join(|| load(reference), || load(actual));
-    let ((a, ia), (b, ib)) = (ra?, rb?);
-    let (report, maps) = compare(&a, &b, (ia, ib), named, ignore, o);
-    let artifacts = out.map(|dir| render::write(dir, &a, &b, &maps, o)).transpose()?;
+    let ((mut a, ia), (mut b, ib)) = (ra?, rb?);
+    let covers = (!covers.is_empty()).then_some(covers);
+    if let Some(c) = covers { rayon::join(|| ignore::paint(&mut a, &c.reference), || ignore::paint(&mut b, &c.actual)); }
+    let (report, maps) = compare_covered(&a, &b, (ia, ib), named, ignore, covers, o);
+    let artifacts = out.map(|dir| render::write(dir, &a, &b, &maps, covers.is_some(), o)).transpose()?;
     Ok((report, artifacts))
+}
+
+/// Covers the pictures in one image and writes it to `out`.
+pub fn cover_file(path: &Path, areas: &[Area], out: &Path) -> Result<(), DiffError> {
+    let (mut img, _) = load(path)?;
+    ignore::paint(&mut img, areas);
+    img.save(out).map_err(|e| DiffError::Write(out.display().to_string(), e.to_string()))
 }
 
 #[cfg(test)]

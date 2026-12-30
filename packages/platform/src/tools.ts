@@ -12,7 +12,8 @@ import { AnthropicProvider } from '@pixelforge/llm';
 import { asLinks, authorizeProject, figmaKey, findComponents, findTokens, inspectProject, matchComponent, ProjectFiles, readConventions } from '@pixelforge/project-analyzer';
 import { describeParts, PixelForgeError, type DesignNode, type Device } from '@pixelforge/shared-types';
 import { Store, type Artifact } from '@pixelforge/storage';
-import { IMAGE_RULES, VisualTester, type FrameReport } from '@pixelforge/visual-testing';
+import { Fixer } from './fixer.ts';
+import { IMAGE_RULES, VisualTester, type ArtifactIds, type FrameReport } from '@pixelforge/visual-testing';
 import { z } from 'zod';
 import type { Config, Permission } from './config.ts';
 import { featureTools } from './feature.ts';
@@ -43,7 +44,7 @@ const criteria = z.object({
   maxVisibleDifferencePercent: z.number(), minSsim: z.number(), minEdgeSimilarity: z.number(), minGeometryAccuracy: z.number(), minTypographyAccuracy: z.number(),
   minAssetAccuracy: z.number(), maxHighSeverityFindings: z.number(), maxConfirmedFindings: z.number(),
 }).partial().optional().describe('Limits that differ from the defaults');
-const images = z.enum(IMAGE_RULES).optional().describe('"placeholder": pictures in the design stand for others, so only their place, size and shape are judged. "exact": the page must show the same pictures. Default: the setting, or "exact" for a component written from the design');
+const images = z.enum(IMAGE_RULES).optional().describe('"placeholder": what pictures show is not judged. They are covered with the same gray in both, and only their place, size and shape count. "exact": the page must show the same pictures. Default: the setting');
 const mask = z.array(z.string().min(1)).max(50).optional().describe('CSS selectors of what differs on each visit; covered with a flat colour, so that only its place and size are compared');
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
@@ -58,6 +59,8 @@ export interface Platform {
   workflows: Workflows;
   /** What an agent does over MCP, kept for those who watch. */
   work: AgentWork;
+  /** Starts an agent on differences that a person chose in the dashboard. No tool of an agent leads to it. */
+  fixes: Fixer;
   designs: DesignSource;
   /** Opens a link, or loads again what a designId names. */
   open: (design: string) => Promise<Design>;
@@ -120,6 +123,8 @@ export function createPlatform(config: Config): Platform {
   };
   const link = (a: Artifact) => ({ id: a.id, uri: `pixelforge://artifact/${a.id}`, path: a.path, mime: a.mime });
   const linkOf = (id: string) => link(store.getArtifact(id));
+  /** The pictures of a comparison, and how the two were before anything in them was covered. */
+  const linksOf = ({ originals, ...ids }: ArtifactIds) => ({ artifacts: Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, linkOf(v)])), ...(originals ? { originals: { reference: linkOf(originals.reference), actual: linkOf(originals.actual) } } : {}) });
 
   let running = 0;
   function tool<S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (a: z.infer<z.ZodObject<S>>) => unknown, o: { writes?: boolean; destroys?: boolean; needs?: Permission } = {}) {
@@ -524,7 +529,7 @@ export function createPlatform(config: Config): Platform {
     // A page that exists is compared without writing. Corrections are left out then.
     if (a.mode === 'generate') need('write', 'Writing files is switched off');
     if (a.mode === 'generate' && !a.url && inspect(a.project).profile.framework?.name !== 'HTML') need('run', 'Running the project is switched off');
-    const run = workflows.start({ ...a, project: rootOf(a.project), browser: a.browser ?? config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, maxIterations: a.maxIterations ?? config.settings.maxIterations, criteria: { ...config.settings.criteria, ...a.criteria }, images: a.images ?? (a.mode === 'existing' || a.url ? config.settings.images : 'exact') } as WorkflowInput);
+    const run = workflows.start({ ...a, project: rootOf(a.project), browser: a.browser ?? config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, maxIterations: a.maxIterations ?? config.settings.maxIterations, criteria: { ...config.settings.criteria, ...a.criteria }, images: a.images ?? config.settings.images } as WorkflowInput);
     await workflows.wait(run.id, waitSeconds * 1000);
     return describeRun(store, run.id);
   }, { writes: true });
@@ -614,7 +619,7 @@ export function createPlatform(config: Config): Platform {
   }, { writes: true });
   tool('visual_compare_images', 'Compare two stored images. Needs neither Figma nor a page.', { reference: z.string().describe('Artifact ID'), actual: z.string().describe('Artifact ID'), sessionId }, async (a) => {
     const { report, artifacts } = await tester.compareImages(a);
-    return { report: { ...report, mismatchRegions: report.mismatchRegions.slice(0, 10) }, artifacts: Object.fromEntries(Object.entries(artifacts).map(([k, v]) => [k, linkOf(v)])) };
+    return { report: { ...report, mismatchRegions: report.mismatchRegions.slice(0, 10) }, ...linksOf(artifacts) };
   }, { writes: true });
   const compare = { design, nodeId, ...page, scale: z.number().min(0.5).max(4).default(1), sessionId, criteria, images, provider, includeHeatmap: z.boolean().default(false) };
   /** A screen that was drawn for a phone is what the app shows to one. */
@@ -626,8 +631,8 @@ export function createPlatform(config: Config): Platform {
       reportId: reportArtifact.id, designId: d.id, verdict: r.verdict, iteration: r.iteration, progress: r.progress && { outcome: r.progress.outcome, resolved: r.progress.resolved, introduced: r.progress.introduced, worseRegions: r.progress.worseRegions.slice(0, 10) },
       accuracy: r.accuracy, findings: { total: r.findings.length, bySeverity: count(r.findings.map((f) => f.severity)), byCategory: count(r.findings.map((f) => f.category)), top: r.findings.slice(0, 8) },
       mapping: { mapped: r.mapping.mapped.length, unmapped: r.mapping.unmapped.length, unknownIds: r.mapping.unknownIds }, reference: r.reference, capture: r.capture, notes: [...instead, ...r.notes],
-      pictures: { rule: r.pictures!.rule, ignoredPercent: r.pictures!.ignoredPercent, whole: r.pictures!.whole, notTheDesigns: r.pictures!.items.filter((x) => x.status !== 'same').slice(0, 20) },
-      artifacts: Object.fromEntries(Object.entries(r.artifacts).map(([k, v]) => [k, linkOf(v)])),
+      pictures: { rule: r.pictures!.rule, ignoredPercent: r.pictures!.ignoredPercent, whole: r.pictures!.whole, covered: r.pictures!.items.filter((x) => x.covered).length, notTheDesigns: r.pictures!.items.filter((x) => x.status !== 'same').slice(0, 20) },
+      ...linksOf(r.artifacts),
     }, a.includeHeatmap ? image(store.getArtifact(r.artifacts.heatmap)) : []);
   };
   tool('visual_compare_frame', 'Render a Figma frame and a page at the same size and measure every difference: pixels, colour, structure, edges, geometry, text and styles. Returns a verdict and the main findings.', compare, compareFrame, { writes: true });
@@ -704,14 +709,15 @@ export function createPlatform(config: Config): Platform {
   tool('session_complete', 'Close a session as finished.', { sessionId: z.string() }, (a) => store.setSessionStatus(a.sessionId, 'completed'), { writes: true });
   tool('session_cancel', 'Close a session as cancelled. Its artifacts are kept.', { sessionId: z.string() }, (a) => store.setSessionStatus(a.sessionId, 'cancelled'), { writes: true });
 
+  const fixes = new Fixer({ store, config });
   let closed: Promise<void> | undefined;
   return {
-    config, store, tools, workflows, work, designs, open,
+    config, store, tools, workflows, work, fixes, designs, open,
     figmaUsage: () => figma()?.usage(),
-    busy: () => running > 0 || workflows.active > 0 || devServers.running > 0,
+    busy: () => running > 0 || workflows.active > 0 || devServers.running > 0 || fixes.active,
     // Whoever deletes a project closes it, and so does whoever started it.
     close: () => closed ??= (async () => {
-      await Promise.all([workflows.close(), work.close()]);
+      await Promise.all([workflows.close(), work.close(), fixes.close()]);
       devServers.stopAll();
       core.close();
       await Promise.all([browser.close(), desktop?.close()]);

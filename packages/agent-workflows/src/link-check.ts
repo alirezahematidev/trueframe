@@ -1,6 +1,6 @@
 import type { CaptureOptions } from '@pixelforge/browser-runner';
 import { PixelForgeError } from '@pixelforge/shared-types';
-import type { ComponentReport, StateCheck, StatesCheck, VisualTester } from '@pixelforge/visual-testing';
+import type { ComponentReport, ImageRule, StateCheck, StatesCheck, VisualTester } from '@pixelforge/visual-testing';
 import { isPhone, type Brief, type Shown } from './brief.ts';
 
 /** Windows that people use. */
@@ -65,7 +65,7 @@ export function answerOf(r: ComponentReport): Record<string, unknown> {
     result: sure.length ? 'differs' : unsure.length || open ? 'look' : 'matches',
     says: sure.length ? `${sure.length} ${sure.length === 1 ? 'difference' : 'differences'} to correct` : unsure.length || open ? 'No certain difference, but something to look at in the pictures' : 'Everything that was compared agrees',
     checks: { passed: r.passed, of: r.checked }, size: r.size,
-    differences: sure.map(at), unsure: unsure.map(at), onlyInDesign: r.onlyInDesign, onlyOnPage: r.onlyOnPage.slice(0, 40).map(({ id, name: _, ...x }) => ({ selector: near(id), ...x })), otherNumbers: r.counts,
+    differences: sure.map(at), unsure: unsure.map(at), onlyInDesign: r.onlyInDesign, onlyOnPage: r.onlyOnPage.map(({ id, name: _, ...x }) => ({ selector: near(id), ...x })), otherNumbers: r.counts,
     element: { component: r.component, selector: r.selector, nth: r.nth, of: r.instances.length, props: shown.props, ...(r.foundBy === 'looks' ? { foundBy: 'what it is made of: nobody named it. Look at the picture of the page to see that it is the right one' } : {}) },
     ...(r.instances.length > 1 ? { others: r.instances.filter((x) => x.nth !== r.nth).toSorted((x, y) => y.shows[0] - x.shows[0]).slice(0, 5).map(({ nth, shows, props }) => ({ nth, shows: `${shows[0]} of ${shows[1]} parts`, props })) } : {}),
     pairs: r.pairs.map(at),
@@ -82,6 +82,7 @@ export interface LinkCheckInput {
   parts?: Record<string, string> | undefined; exactTexts?: boolean | undefined;
   device?: 'phone' | 'desktop' | undefined; width?: number | undefined; height?: number | undefined;
   click?: string[] | undefined; waitForSelector?: string | undefined; limit?: number | undefined;
+  images?: ImageRule | undefined;
   /** See `StatesCheckInput`. */
   unlessAlone?: boolean | undefined;
   browser: Pick<CaptureOptions, 'browser' | 'colorScheme' | 'allowedHosts'>;
@@ -103,8 +104,8 @@ export async function checkLink(tester: VisualTester, i: LinkCheckInput): Promis
   const width = i.width ?? (i.device && i.device !== sized.device ? WINDOWS[i.device].width : sized.width);
   const tall = Math.max(...i.brief.subjects.flatMap((s) => s.sizes.map((x) => Number(x.split('×')[1]) || 0)), states.length === 1 ? i.brief.size?.[1] ?? 0 : 0);
   const r = await tester.checkStates({
-    designId: i.designId, states, rivals, unlessAlone: i.unlessAlone, component: i.component, selector: i.selector, nth: i.nth, parts: i.parts, exactTexts: i.exactTexts, limit: i.limit,
-    capture: { url: i.url, width, height: Math.max(i.height ?? WINDOWS[as].height, Math.min(4000, Math.ceil(tall * 1.3) + 40)), device: as, ...i.browser, waitForSelector: i.waitForSelector, click: i.click },
+    designId: i.designId, states, rivals, unlessAlone: i.unlessAlone, component: i.component, selector: i.selector, nth: i.nth, parts: i.parts, exactTexts: i.exactTexts, images: i.images, limit: i.limit,
+    capture: { url: i.url, width, height: i.height ?? Math.max(WINDOWS[as].height, Math.min(4000, Math.ceil(tall * 1.3) + 40)), device: as, ...i.browser, waitForSelector: i.waitForSelector, click: i.click },
   });
   return { ...r, states, more, understood, window: { openedAs: as, width, ...(i.device || i.width ? {} : { assumed: `${sized.why}. Pass device or width if that is wrong.` }) } };
 }

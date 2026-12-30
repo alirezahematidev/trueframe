@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use visual_diff::{compare_files, load, sample, Area, NamedRegion, Options};
+use visual_diff::{compare_files, cover_file, load, sample, Area, Covers, NamedRegion, Options};
 
 struct Failure { code: &'static str, message: String }
 type Outcome = Result<Value, Failure>;
@@ -55,10 +55,12 @@ struct At { root: String, x: f64, y: f64 }
 #[serde(rename_all = "camelCase")]
 struct Compare {
     reference: PathBuf, actual: PathBuf, out_dir: Option<PathBuf>,
-    #[serde(default)] regions: Vec<NamedRegion>, #[serde(default)] ignore: Vec<Area>, #[serde(default)] options: Options,
+    #[serde(default)] regions: Vec<NamedRegion>, #[serde(default)] ignore: Vec<Area>, #[serde(default)] covers: Covers, #[serde(default)] options: Options,
 }
 #[derive(Deserialize)]
 struct ImagePath { path: PathBuf }
+#[derive(Deserialize)]
+struct Cover { path: PathBuf, areas: Vec<Area>, out: PathBuf }
 #[derive(Deserialize)]
 struct Sample { path: PathBuf, regions: Vec<NamedRegion>, columns: u32, rows: u32 }
 
@@ -71,9 +73,10 @@ impl Service {
             "ping" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "schemaVersion": figma_core::schema::SCHEMA_VERSION})),
             "image.info" => load(&params::<ImagePath>(p)?.path).map_err(|e| fail("image_error")(&e)).and_then(|(_, i)| out::<_, String>(Ok(i))),
             "image.sample" => { let s: Sample = params(p)?; sample(&s.path, &s.regions, s.columns, s.rows).map_err(|e| fail("image_error")(&e)).and_then(|v| out::<_, String>(Ok(v))) }
+            "image.cover" => { let c: Cover = params(p)?; cover_file(&c.path, &c.areas, &c.out).map_err(|e| fail("image_error")(&e))?; Ok(json!({"path": c.out})) }
             "image.compare" => {
                 let c: Compare = params(p)?;
-                let (report, artifacts) = compare_files(&c.reference, &c.actual, c.out_dir.as_deref(), &c.regions, &c.ignore, &c.options)
+                let (report, artifacts) = compare_files(&c.reference, &c.actual, c.out_dir.as_deref(), &c.regions, &c.ignore, &c.covers, &c.options)
                     .map_err(|e| fail("image_error")(&e))?;
                 Ok(json!({"report": report, "artifacts": artifacts}))
             }

@@ -7,6 +7,7 @@ import { describeRun } from '../packages/agent-workflows/src/index.ts';
 import { createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
 import { pageAt, readHistory } from '../packages/project-analyzer/src/index.ts';
 import { LINK, market } from './support/market.ts';
+import { pixels } from './support/pixels.ts';
 
 let m: Awaited<ReturnType<typeof market>>;
 let p: Platform;
@@ -135,6 +136,28 @@ test('a tile with other words, prices and pictures is right, and the one in the 
   expect(r.notCompared.length).toBeGreaterThan(2);
 }, 30_000);
 
+test('what pictures show is covered with the same gray in both, and what lies on them stays', async () => {
+  const GRAY = [0xC3, 0xC7, 0xCE];
+  const { body: r } = await check('/photo', {});
+  const of = (x: { id: string }) => pixels(p.store.getArtifact(x.id).path);
+  const page = of(r.pictures.page);
+  const by = page.width / 178;
+  const at = (x: number, y: number) => page.at(Math.round(x * by), Math.round(y * by));
+  // The photo, then the badge on top of it, and what is below it. Photos show through around an icon, so that is covered with them.
+  expect(at(90, 120)).toEqual(GRAY);
+  expect(at(11, 11)).toEqual([0xB9, 0x1C, 0x1C]);
+  expect(at(160, 17)).toEqual(GRAY);
+  expect(at(90, 262)).toEqual([0xFF, 0xFF, 0xFF]);
+  expect(r.notes.join()).toContain('One picture is covered with the same gray in the design and on the page');
+  // Both are kept as they were too, and asked for they are not touched.
+  const report = p.store.recentArtifacts('component-check', 1)[0]!;
+  const { originals } = JSON.parse(readFileSync(report.path, 'utf8')).artifacts;
+  expect(pixels(p.store.getArtifact(originals.actual).path).at(Math.round(90 * by), Math.round(120 * by))).toEqual([0x77, 0xCC, 0x99]);
+  const { body: exact } = await check('/photo', {}, { images: 'exact' });
+  expect(of(exact.pictures.page).at(Math.round(90 * by), Math.round(120 * by))).toEqual([0x77, 0xCC, 0x99]);
+  expect(exact.notes.join()).not.toContain('gray');
+}, 30_000);
+
 test('mistakes are named one by one, with their element', async () => {
   const { body: r } = await check('/wrong', { css: 'b { font-weight: 400; } .badge { background: #2563EB; border-radius: 0; } .tile { padding-bottom: 4px; } p { color: #000; } .row { margin-top: 20px; } s { text-decoration: none; } .heart { width: 24px; height: 24px; }' });
   expect(r.result).toBe('differs');
@@ -144,6 +167,11 @@ test('mistakes are named one by one, with their element', async () => {
     '41:17 space at the bottom: 19 → 7.5', '41:17 space between, downwards: 14 → 26', '41:18 text-decoration: line-through → none',
   ]);
   expect(r.differences.find((d: { property: string }) => d.property === 'font-weight').selector).toMatch(/^:scope > .*b$/);
+}, 30_000);
+
+test('the window is as high as it was asked to be', async () => {
+  await check('/right', {}, { height: 320 });
+  expect(JSON.parse(readFileSync(p.store.recentArtifacts('component-check', 1)[0]!.path, 'utf8')).environment.viewport.height).toBe(320);
 }, 30_000);
 
 test('what only one side has is said, and a state can be chosen', async () => {

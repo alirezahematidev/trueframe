@@ -1,8 +1,9 @@
-import type { AgentCheck, AgentView } from '@pixelforge/agent-workflows';
+import type { AgentCheck, AgentView, CheckItem } from '@pixelforge/agent-workflows';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { artifactUrl, go, href, type ApiError } from '../api.ts';
 import { Button, Disclosure, LinkButton } from '../controls.tsx';
+import { FixAll, FixOne, FixState, inCheck, isOf, leftIn, type Fixes } from '../fix.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Dialog } from '../overlay.tsx';
 import { AGENT_STAGES, clientName, moodOf, useProject, verdictOf } from '../overview-data.ts';
@@ -68,11 +69,14 @@ export function AgentRun({
     >
       <Problem error={error} retry={reload} />
       <Steps stage={a.stage} status={r.status} live={mood === 'working'} of={AGENT_STAGES} />
-      <Now a={a} who={who} mood={mood} at={r.updatedAt} />
+      {r.fixOf && <FixState of={[r.fixOf]} source={r.fixOf.source} />}
+      {/* One that was started here says itself what it does, and what came of it. */}
+      {!r.fixOf && <Now a={a} who={who} mood={mood} at={r.updatedAt} />}
+      <FixState of={r.fixes} />
       <div className="columns uneven">
         <div>
-          <About a={a} who={who} working={mood === 'working'} />
-          <States a={a} working={mood === 'working'} />
+          <About a={a} who={who} working={mood === 'working'} given={!!r.fixOf} />
+          <States a={a} run={r.runId} fixes={r} working={mood === 'working'} />
           <Log events={r.events} live={mood === 'working'} />
         </div>
         <div>
@@ -187,7 +191,18 @@ const Said = ({ who, children }: { who: string; children: ReactNode }) => (
     <p dir="auto">{children}</p>
   </blockquote>
 );
-function About({ a, who, working }: { a: AgentView; who: string; working: boolean }) {
+function About({
+  a,
+  who,
+  working,
+  given,
+}: {
+  a: AgentView;
+  who: string;
+  working: boolean;
+  /** It was told what this is about, and has nothing to say on it. */
+  given: boolean;
+}) {
   const { about } = a;
   if (!about)
     return (
@@ -207,7 +222,7 @@ function About({ a, who, working }: { a: AgentView; who: string; working: boolea
         <h2>What it is about</h2>
         {a.said.understood ? (
           <Said who={who}>{a.said.understood}</Said>
-        ) : (
+        ) : given ? null : (
           <p className="soft">
             {working ? `${who} has not said yet what it understood.` : `${who} did not say what it understood.`}
           </p>
@@ -234,17 +249,32 @@ function About({ a, who, working }: { a: AgentView; who: string; working: boolea
 }
 
 const WHAT = { component: 'Component', frame: 'Whole frame', behaviour: 'Behaviour' } as const;
+/** So many are shown before somebody asks for more. */
 const FEW = 3;
 /** Each state of the design with its last check. */
-function States({ a, working }: { a: AgentView; working: boolean }) {
+function States({ a, run, fixes, working }: { a: AgentView; run: string; fixes: Fixes; working: boolean }) {
   const [shown, show] = useState<AgentCheck | null>(null);
   const v = verdictOf(a.states);
   if (!a.states.length) return null;
   // A sheet can explain dozens. A state takes room once there is something to see.
   const checked = a.states.filter((s) => s.result);
   const rest = a.states.filter((s) => !s.result);
+  // The newest of them, also while its window is open.
+  const now = shown && (a.checks.find((c) => c.nodeId === shown.nodeId && c.kind === shown.kind) ?? shown);
   return (
-    <Card flush title={a.states.length > 1 ? 'States' : 'Check'} actions={v && <Status value={v[0]} label={v[1]} />}>
+    <Card
+      flush
+      title={a.states.length > 1 ? 'States' : 'Check'}
+      actions={
+        v && (
+          <>
+            <Status value={v[0]} label={v[1]} />
+            {/* Whoever is at it already corrects them. */}
+            {!working && <FixAll primary of={fixes} {...leftIn(fixes, run, a.checks)} />}
+          </>
+        )
+      }
+    >
       {checked.length > 0 && (
         <ul className="work-states">
           {checked.map((s) => (
@@ -252,7 +282,15 @@ function States({ a, working }: { a: AgentView; working: boolean }) {
               {a.checks
                 .filter((c) => c.nodeId === s.nodeId)
                 .map((c, i) => (
-                  <Check key={c.kind} c={c} label={i ? null : s.label} filesAt={a.filesAt} onShow={() => show(c)} />
+                  <Check
+                    key={c.kind}
+                    c={c}
+                    run={run}
+                    fixes={fixes}
+                    label={i ? null : s.label}
+                    filesAt={a.filesAt}
+                    onShow={() => show(c)}
+                  />
                 ))}
             </li>
           ))}
@@ -273,22 +311,22 @@ function States({ a, working }: { a: AgentView; working: boolean }) {
           </ul>
         </div>
       )}
-      {shown && (
+      {now && (
         <Dialog
           wide
           className="pictures"
-          title={shown.label}
+          title={now.label}
           onClose={() => show(null)}
           actions={
-            shown.reportId && (
-              <LinkButton icon="compare" href={href('compare', shown.reportId)}>
+            now.reportId && (
+              <LinkButton icon="compare" href={href('compare', now.reportId)}>
                 Open comparison
               </LinkButton>
             )
           }
         >
-          <Pair of={shown.pictures} name={shown.label} />
-          {shown.open.length > 0 && <Differences c={shown} all />}
+          <Pair of={now.pictures} name={now.label} />
+          <Differences c={now} run={run} fixes={fixes} all />
         </Dialog>
       )}
     </Card>
@@ -296,11 +334,15 @@ function States({ a, working }: { a: AgentView; working: boolean }) {
 }
 function Check({
   c,
+  run,
+  fixes,
   label,
   filesAt,
   onShow,
 }: {
   c: AgentCheck;
+  run: string;
+  fixes: Fixes;
   label: string | null;
   filesAt: string | null;
   onShow: () => void;
@@ -345,13 +387,82 @@ function Check({
             Files changed since this check
           </p>
         )}
-        {c.open.length > 0 && <Differences c={c} />}
+        <Differences c={c} run={run} fixes={fixes} />
       </div>
     </div>
   );
 }
-export function Differences({ c, all = false }: { c: AgentCheck; all?: boolean }) {
+/**
+ * Everything that a check found: what differs for certain, and what is only worth a look. Each can be given to an agent
+ * by itself.
+ */
+export function Differences({
+  c,
+  run,
+  fixes,
+  all = false,
+}: {
+  c: AgentCheck;
+  run: string;
+  fixes: Fixes;
+  all?: boolean;
+}) {
+  const certain = c.result === 'differs';
+  return (
+    <>
+      <Found
+        items={c.open}
+        c={c}
+        run={run}
+        fixes={fixes}
+        all={all}
+        more={
+          c.more > 0 && (
+            <p className="soft">
+              And {c.more} more
+              {c.reportId ? (
+                <>
+                  {' '}
+                  in the <a href={href('compare', c.reportId)}>comparison</a>.
+                </>
+              ) : (
+                ', which were not kept. Check again to see all of them.'
+              )}
+            </p>
+          )
+        }
+      />
+      {certain && c.loose.length > 0 && (
+        <Disclosure small title={`${c.loose.length} more to look at`} open={all}>
+          <p className="soft">
+            Not certain: two parts may have been taken for the same, or the page shows other data. They are not counted
+            as differences.
+          </p>
+          <Found items={c.loose} c={c} run={run} fixes={fixes} all />
+        </Disclosure>
+      )}
+    </>
+  );
+}
+function Found({
+  items,
+  c,
+  run,
+  fixes,
+  all,
+  more,
+}: {
+  items: CheckItem[];
+  c: AgentCheck;
+  run: string;
+  fixes: Fixes;
+  all: boolean;
+  more?: ReactNode;
+}) {
   const [open, set] = useState(all);
+  if (!items.length) return null;
+  // One more line takes no more room than the button that would show it.
+  const cut = items.length > FEW + 1;
   return (
     <>
       <ul className="work-diffs">
@@ -359,25 +470,33 @@ export function Differences({ c, all = false }: { c: AgentCheck; all?: boolean }
           <span />
           <span>Figma</span>
           <span>Browser</span>
+          <span />
         </li>
-        {c.open.slice(0, open ? undefined : FEW).map((o, i) => (
-          // Two of the same are two places.
-          // oxlint-disable-next-line react/no-array-index-key
-          <li key={`${i} ${o.name} ${o.property}`}>
+        {items.slice(0, open || !cut ? undefined : FEW).map((o) => (
+          <li key={o.id}>
             <span dir="auto">
               <b>{o.name}</b> {o.property}
             </span>
             <span dir="auto">{o.design || 'Not there'}</span>
             <span dir="auto">{o.page || 'Not there'}</span>
+            <div>
+              <FixOne
+                of={fixes}
+                about={inCheck(run, c, [o.id])}
+                at={c.at}
+                which={isOf(c, o.id)}
+                name={`${o.property} of ${o.name}`}
+              />
+            </div>
           </li>
         ))}
       </ul>
-      {!all && c.open.length > FEW && (
+      {!all && cut && (
         <button type="button" className="more" aria-expanded={open} onClick={() => set(!open)}>
-          {open ? 'Show fewer' : `Show all ${c.open.length}`}
+          {open ? 'Show fewer' : `Show all ${items.length}`}
         </button>
       )}
-      {(open || c.open.length <= FEW) && c.more > 0 && <p className="soft">And {c.more} more in the comparison.</p>}
+      {(open || !cut) && more}
     </>
   );
 }

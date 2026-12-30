@@ -5,7 +5,9 @@ import { normalizeNodeId, parseFigmaUrl } from '@pixelforge/figma-rest';
 import { Since, watchProject, type FileChange } from '@pixelforge/project-analyzer';
 import { PixelForgeError } from '@pixelforge/shared-types';
 import type { Run, Store } from '@pixelforge/storage';
+import type { ComponentReport } from '@pixelforge/visual-testing';
 import type { Brief } from './brief.ts';
+import type { FixInput } from './fix.ts';
 import { answerOf, labelOf, type StateCheck } from './link-check.ts';
 
 export const alive = (pid: number | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -17,6 +19,14 @@ export type AgentStage = (typeof AGENT_STAGES)[number];
 export const TELLS = ['understood', 'located', 'changed', 'done'] as const;
 export type Tell = (typeof TELLS)[number];
 
+/** One thing that a check found. */
+export interface CheckItem {
+  /** Stays the same from check to check, for as long as it is about the same part and property. */
+  id: string;
+  name: string; property: string; design: string; page: string;
+  /** Where it is in the design, and on the page: from the element on that was compared. */
+  nodeId: string | null; selector: string | null;
+}
 export interface AgentCheck {
   nodeId: string; label: string;
   /** One component with other contents, a whole frame pixel by pixel, or what a prototype does. */
@@ -25,13 +35,17 @@ export interface AgentCheck {
   /** `look`: nothing is wrong for certain, but not everything could be judged. */
   result: 'matches' | 'look' | 'differs';
   passed: number | null; of: number | null;
-  /** What is open, the first few. */
-  open: { name: string; property: string; design: string; page: string }[]; more: number;
+  /** What is open: the certain differences, or what to look at where there are none. */
+  open: CheckItem[]; /** What of it is not listed here. Only the report of a whole frame can hold so much. */ more: number;
+  /** Beside certain differences, what to look at: guesses, and what only one side has. */
+  loose: CheckItem[];
   /** How much was open after each check of it, the oldest first. */
   history: number[];
   pictures: { reference: string; actual: string } | null; reportId: string | null;
   /** The element on the page that it was compared with, and how that was chosen. `looks`: found by what it is made of. */
   element: string | null; foundBy: 'looks' | 'name' | 'selector' | null;
+  /** What the page was opened as and brought into, to measure the same again. */
+  how?: Record<string, unknown>;
 }
 export interface AgentPlace { file: string; component: string | null; score: number; evidence: string[] }
 interface AgentState {
@@ -72,12 +86,15 @@ export interface AgentWorkDeps {
   /** The project that is meant by an argument, or by none. `null` where there is none. */
   root(project: string | undefined): string | null;
 }
-export interface Who { id: string; owner: number; client(): string | null }
+export interface Who { id: string; owner: number; client(): string | null; /** It was started from the dashboard to correct these differences. */ fix?: string | undefined }
 
 const isJson = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isJson) : []);
 const say = (v: unknown, max = 200): string => { const t = typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** So much of a frame is kept with the workflow. Its report has everything. */
+const MOST = 200;
+/** So much of a check is written into the log. */
 const FEW = 12;
 /** More at once is no work on a feature: another branch was checked out, or something was installed. */
 const MANY_FILES = 100;
@@ -86,6 +103,7 @@ const FORGOTTEN_MS = 24 * 3_600_000;
 
 /** Tools that begin a piece of work when there is none for their design. Those that only look something up do not. */
 const BEGINS = new Set(['design_read_link', 'project_locate_design', 'implementation_generate_code', 'visual_check_component', 'visual_compare_frame', 'visual_compare_node', 'visual_check_interactions']);
+const HOW = ['device', 'width', 'height', 'click', 'component', 'selector', 'rootSelector', 'nth', 'parts', 'texts', 'images', 'scale', 'browser', 'colorScheme', 'waitForSelector', 'scrollY', 'clicks'];
 const CHECKS: Record<string, AgentCheck['kind']> = { visual_check_component: 'component', visual_compare_frame: 'frame', visual_compare_node: 'frame', visual_check_interactions: 'behaviour' };
 export const REPORT = 'implementation_report_progress';
 /** What a call is about, while it runs and afterwards. `%` stands for the part of the design. */
@@ -119,13 +137,10 @@ function keyOf(design: unknown): { fileKey: string; nodeId: string | null; /** A
 function inProject(root: string, file: string): string {
   if (!isAbsolute(file) || !root) return file.replace(/^\.\//, '');
   // The way there can lead over a link. What does not exist yet has none.
-  let real = file;
-  try { real = realpathSync(file); } catch { /* a new file */ }
-  const path = relative(root, real);
+  const real = (f: string) => { try { return realpathSync(f); } catch { return f; } };
+  const path = [relative(root, real(file)), relative(real(root), real(file)), relative(root, file)].find((p) => !p.startsWith('..')) ?? '..';
   return path.startsWith('..') ? file : path.split(sep).join('/');
 }
-/** What tells one state from the others. */
-
 /**
  * Follows what an agent does from a Figma link on, and keeps it as a workflow, so that a person can watch it in the dashboard.
  * The agent leads: nothing here starts, stops or changes its work, and a fault in here never reaches it.
@@ -142,11 +157,34 @@ export class AgentWork {
   connect(who: Who): void {
     this.#who = who;
     const run = this.#d.store.listRuns(200).find((r) => r.input['mode'] === 'agent' && (r.state as Partial<AgentState>).agent === who.id);
-    if (!run) return;
+    if (!run) { if (who.fix) this.#toFix(who.fix); return; }
+    this.#goOn(run);
+  }
+  /** With a workflow that is there already. `fresh`: nothing was changed for it yet, so the files are as they were. */
+  #goOn(run: Run, fresh = false): void {
+    const who = this.#who!;
+    if (this.#work) this.#stop(this.#work);
     const state = run.state as unknown as AgentState;
     const root = String(run.input['project'] ?? '');
-    this.#work = { id: run.id, root, looking: Promise.resolve(), stage: run.stage as AgentStage, done: run.status === 'completed', state: { ...state, owner: who.owner, now: [] }, since: Promise.resolve(root ? Since.from(root, state.head, state.dirty) : null), unwatch: undefined };
+    this.#work = { id: run.id, root, looking: Promise.resolve(), stage: run.stage as AgentStage, done: run.status === 'completed', state: { ...state, agent: who.id, owner: who.owner, now: [] }, since: !root ? Promise.resolve(null) : fresh ? Since.start(root).catch(() => null) : Promise.resolve(Since.from(root, state.head, state.dirty)), unwatch: undefined };
     if (!this.#work.done) { this.#save(); this.#follow(this.#work); }
+  }
+  /** What it was started for is known before its first call, so that whoever asked for it sees it begin. */
+  #toFix(id: string): void {
+    const { store } = this.#d;
+    try {
+      const { input, runId } = store.getFix(id);
+      const { title, design, project, checks, about } = input as unknown as FixInput;
+      const key = keyOf(design);
+      if (!key) return;
+      // Claude Code starts its server once more where the first one is slow. Either may be the one it uses.
+      if (runId) { const run = store.getRun(runId); this.#goOn(run, !(run.state as unknown as AgentState).files.length); return; }
+      const w = this.#start(design, key.fileKey, key.nodeId, project, id);
+      Object.assign(w.state, { title, client: 'claude-code', designId: design, about, states: checks.filter((c, i) => checks.findIndex((x) => x.nodeId === c.nodeId) === i).map(({ nodeId, label }) => ({ nodeId, label })) });
+      w.state.designs[0]!.name = title.replace(/^Fix /, '');
+      this.#save();
+      store.updateFix(id, { runId: w.id });
+    } catch (e) { console.error(`The workflow of a fix could not be started: ${(e as Error).message}`); }
   }
   /** Runs a tool for the agent, and notes what it was for and what came of it. */
   async call<T extends Answer>(name: string, args: unknown, run: () => Promise<T>): Promise<T> {
@@ -162,9 +200,12 @@ export class AgentWork {
     if (!this.#who) throw new PixelForgeError('no_agent', 'This is for an agent that is connected over MCP');
     let out: object | undefined;
     await this.#next(async () => {
-      const w = this.#here();
+      const w = this.#here(true);
       if (!w) return;
+      // As after every call: how the files were must be known before it changes them.
+      await w.since;
       if (w.done && a.step !== 'done') this.#reopen(w);
+      if (a.step === 'done' && !w.done) await this.#last(w);
       const { state: s } = w;
       s.said = { ...s.said, [a.step]: a.says };
       if (a.title) s.title = a.title;
@@ -201,10 +242,22 @@ export class AgentWork {
     return strict ? p : p.catch((e: Error) => { console.error(`A step of the agent is missing in its workflow: ${e.message}`); return undefined; });
   }
   /** The work at hand, unless it was deleted meanwhile. */
-  #here(): Work | undefined {
+  #here(calling = false): Work | undefined {
     const w = this.#work;
     if (!w) return undefined;
-    try { this.#d.store.getRun(w.id); return w; } catch { this.#stop(w); this.#work = undefined; return undefined; }
+    let run: Run;
+    try { run = this.#d.store.getRun(w.id); } catch (e) {
+      // Any other fault passes, and the work goes on.
+      if (!(e instanceof PixelForgeError) || e.code !== 'run_not_found') throw e;
+      this.#stop(w);
+      this.#work = undefined;
+      return undefined;
+    }
+    if ((run.state as Partial<AgentState>).agent === this.#who!.id) return w;
+    // Another server of the same agent has it. The one that is called takes it, and the other must not write over that.
+    if (!calling) return undefined;
+    this.#goOn(run);
+    return this.#work;
   }
   #save(status?: 'completed' | 'running'): void {
     const w = this.#work!;
@@ -215,7 +268,7 @@ export class AgentWork {
 
   // ---- which work a call is for ----
   async #workFor(name: string, a: Json): Promise<Work | undefined> {
-    const w = this.#here();
+    const w = this.#here(true);
     const key = keyOf(a['design']);
     // A call without a design, such as reading the rules of the project, is for what is being done.
     if (!key) return w;
@@ -234,7 +287,7 @@ export class AgentWork {
     for (const d of s.designs) if (d.fileKey === fileKey && await this.#d.designs.graph(d.designId).then((g) => g.node(nodeId)).then(() => true, () => false)) return true;
     return false;
   }
-  #start(design: string, fileKey: string, nodeId: string | null, project: string | undefined): Work {
+  #start(design: string, fileKey: string, nodeId: string | null, project: string | undefined, fix?: string): Work {
     const { store } = this.#d;
     if (this.#work) this.#stop(this.#work);
     const who = this.#who!;
@@ -244,14 +297,14 @@ export class AgentWork {
       owner: who.owner, agent: who.id, client: who.client(), title: null, designId: null, nodeId, designs: [{ designId: design, fileKey, nodeId, name: '' }], about: null, states: [], said: {}, chosen: [], places: [],
       files: [], moreFiles: 0, filesAt: null, head: null, dirty: [], checks: [], now: [], failed: null,
     };
-    const { id } = store.createRun(session.id, { mode: 'agent', design, nodeId, project: root ?? '' });
+    const { id } = store.createRun(session.id, { mode: 'agent', design, nodeId, project: root ?? '', ...(fix ? { fix } : {}) });
     const w: Work = { id, root: root ?? '', stage: 'understand', done: false, state, since: Promise.resolve(null), looking: Promise.resolve(), unwatch: undefined };
     this.#work = w;
     this.#save();
     this.#log(w, 'info', 'Stage: understand');
-    this.#log(w, 'info', 'Started on a Figma link', { design, agent: who.client() });
+    this.#log(w, 'info', fix ? 'Started from the dashboard, to correct differences' : 'Started on a Figma link', { design, agent: who.client() });
     if (root) {
-      w.since = Since.start(root).then((s) => { state.head = s.head; state.dirty = s.dirty.slice(0, 500); return s; }, (e: Error) => { this.#log(w, 'warning', `Changes in the project cannot be followed: ${e.message}`); return null; });
+      w.since = Since.start(root).then((s) => { state.head = s.head; state.dirty = s.dirty.slice(0, 500); void this.#next(() => { if (this.#here() === w) this.#save(); }); return s; }, (e: Error) => { this.#log(w, 'warning', `Changes in the project cannot be followed: ${e.message}`); return null; });
       this.#follow(w);
     }
     return w;
@@ -268,8 +321,9 @@ export class AgentWork {
   /** What a part of the design is called where people read it. */
   #label(s: AgentState, a: Json): string {
     const nodeId = typeof a['nodeId'] === 'string' ? normalizeNodeId(a['nodeId']) : keyOf(a['design'])?.nodeId;
-    const state = s.states.length > 1 ? s.states.find((x) => x.nodeId === nodeId) : undefined;
-    return state ? `“${state.label}”` : !nodeId || s.designs.some((d) => d.nodeId === nodeId) ? 'the design' : `node ${nodeId}`;
+    const whole = !nodeId || s.designs.some((d) => d.nodeId === nodeId);
+    const state = s.states.length > 1 || !whole ? s.states.find((x) => x.nodeId === nodeId) : undefined;
+    return state ? `“${state.label}”` : whole ? 'the design' : `node ${nodeId}`;
   }
   async #begin(name: string, a: Json): Promise<Mark | undefined> {
     const w = await this.#workFor(name, a);
@@ -321,7 +375,7 @@ export class AgentWork {
   }
   /** Pictures and reports of a call go with the workflow when it is deleted. */
   #keep(w: Work, v: Json): void {
-    const ids = [...JSON.stringify([v['picture'], v['pictures'], v['artifact'], v['artifacts'], v['report'], v['reportId'], v['running']]).matchAll(/"(art_[0-9a-f-]{36})"/g)].map((m) => m[1]!);
+    const ids = [...JSON.stringify([list(v['states']).map((s) => [s['report'], s['pictures']]), v['originals'], v['picture'], v['pictures'], v['artifact'], v['artifacts'], v['report'], v['reportId'], v['running']]).matchAll(/"(art_[0-9a-f-]{36})"/g)].map((m) => m[1]!);
     if (ids.length) this.#d.store.adoptArtifacts(this.#d.store.getRun(w.id).sessionId, [...new Set(ids)]);
   }
   #read(w: Work, v: Json): void {
@@ -351,19 +405,27 @@ export class AgentWork {
     const asked = typeof a['nodeId'] === 'string' ? normalizeNodeId(a['nodeId']) : say(keyOf(a['design'])?.nodeId, 500);
     // A link that shows several states is compared state by state, each with the element that shows it.
     if (kind === 'component' && Array.isArray(v['states'])) {
-      for (const one of list(v['states'])) this.#compared(w, kind, say(one['nodeId'], 500), `“${say(one['label'], 80)}”`, ofComponent(one), a, at);
+      for (const one of list(v['states'])) this.#compared(w, kind, say(one['nodeId'], 500), `“${say(one['label'], 80)}”`, ofComponent(this.#whole(w, one)), a, at);
       for (const m of list(v['leftOut'])) this.#log(w, 'info', `“${say(m['label'], 80)}” was not compared: ${say(m['why'], 300)}`);
       return;
     }
-    this.#compared(w, kind, asked, label, kind === 'component' ? ofComponent(v) : kind === 'frame' ? ofFrame(v) : ofBehaviour(v), a, at);
+    this.#compared(w, kind, asked, label, kind === 'component' ? ofComponent(this.#whole(w, v)) : kind === 'frame' ? ofFrame(v, reportOf(this.#d.store, v['reportId'])) : ofBehaviour(v), a, at);
+  }
+  /** An answer is cut to what a model reads at once. Its report has all that was found. */
+  #whole(w: Work, v: Json): Json {
+    const { store } = this.#d;
+    const r = reportOf(store, isJson(v['report']) ? v['report']['id'] : null) as unknown as ComponentReport | null;
+    if (!r) return v;
+    if (r.artifacts.originals) store.adoptArtifacts(store.getRun(w.id).sessionId, Object.values(r.artifacts.originals));
+    return { ...answerOf(r), pictures: v['pictures'] };
   }
   #compared(w: Work, kind: AgentCheck['kind'], nodeId: string, label: string, c: Found, a: Json, at: string): void {
     const { state: s } = w;
     const before = s.checks.find((x) => x.nodeId === nodeId && x.kind === kind);
-    const check: AgentCheck = { nodeId, label: label.replace(/^“|”$/g, ''), kind, at, url: say(a['url'], 500), ...c, open: c.open.slice(0, FEW), more: Math.max(0, c.open.length - FEW) + c.more, history: [...(before?.history ?? []), c.open.length + c.more].slice(-20) };
+    const check: AgentCheck = { nodeId, label: label.replace(/^“|”$/g, ''), kind, at, url: say(a['url'], 2000), how: Object.fromEntries(HOW.flatMap((k) => (a[k] === undefined ? [] : [[k, a[k]]]))), ...c, history: [...(before?.history ?? []), c.open.length + c.more].slice(-20) };
     s.checks = [...s.checks.filter((x) => x !== before), check].slice(-60);
     const n = check.open.length + check.more;
-    this.#log(w, 'tool', `Compared ${label} with the page: ${check.result === 'matches' ? 'everything that was compared agrees' : check.result === 'differs' ? many(n, 'difference') : 'no certain difference, but something to look at'}${check.of ? ` (${check.passed} of ${check.of} checks passed)` : ''}`, { url: check.url, ...(check.element ? { element: check.element, found: check.foundBy === 'looks' ? 'by what it is made of' : `by its ${check.foundBy}` } : {}), ...(check.open.length ? { open: check.open.map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`) } : {}) });
+    this.#log(w, 'tool', `Compared ${label} with the page: ${check.result === 'matches' ? 'everything that was compared agrees' : check.result === 'differs' ? many(n, 'difference') : 'no certain difference, but something to look at'}${check.of ? ` (${check.passed} of ${check.of} checks passed)` : ''}`, { url: check.url, ...(check.element ? { element: check.element, found: check.foundBy === 'looks' ? 'by what it is made of' : `by its ${check.foundBy}` } : {}), ...(check.open.length ? { open: inWords(check) } : {}) });
   }
 
   // ---- the project ----
@@ -377,6 +439,14 @@ export class AgentWork {
         }).catch((e: Error) => console.error(`A change in the project is missing in the workflow of the agent: ${e.message}`));
       });
     } catch (e) { this.#log(w, 'warning', `Changes in the project cannot be followed: ${(e as Error).message}`); }
+  }
+  /** What was saved a moment ago is not told yet. After the end nobody would hear of it, and a check would look newer than it is. */
+  async #last(w: Work): Promise<void> {
+    const { state: s } = w;
+    const known = Date.parse(s.filesAt ?? '') || 0;
+    const files = [...new Set([...s.files.map((f) => f.path), ...s.chosen])].filter((f) => { try { return Math.floor(lstatSync(join(w.root, f)).mtimeMs) > known; } catch { return false; } });
+    const seen = files.length ? await (await w.since)?.look(files).catch(() => null) : null;
+    if (seen) this.#changed(w, files.length, seen);
   }
   #stop(w: Work): void { w.unwatch?.(); w.unwatch = undefined; }
   #changed(w: Work, count: number, seen: { changed: FileChange[]; same: string[] } | null | undefined): void {
@@ -407,38 +477,80 @@ export class AgentWork {
 /** Of a new file nothing was removed, and of a deleted one nothing is new. */
 const lines = (c: FileChange) => (c.added === null ? '' : c.change === 'added' ? ` (+${c.added})` : c.change === 'deleted' ? ` (−${c.removed})` : ` (+${c.added} −${c.removed})`);
 
-type Found = Pick<AgentCheck, 'result' | 'passed' | 'of' | 'open' | 'more' | 'pictures' | 'reportId' | 'element' | 'foundBy'>;
+type Found = Pick<AgentCheck, 'result' | 'passed' | 'of' | 'open' | 'more' | 'loose' | 'pictures' | 'reportId' | 'element' | 'foundBy'>;
 const pair = (reference: unknown, actual: unknown): AgentCheck['pictures'] => { const id = (x: unknown) => (isJson(x) && typeof x['id'] === 'string' ? x['id'] : null); const [r, a] = [id(reference), id(actual)]; return r && a ? { reference: r, actual: a } : null; };
 /** What a comparison of one state found, as those who watch are shown it. */
 export function asCheck(c: StateCheck, url: string, before?: AgentCheck): AgentCheck {
   const f = ofComponent({ ...answerOf(c.report), pictures: { design: { id: c.reference.id }, page: { id: c.actual.id } } });
-  return { nodeId: c.nodeId, label: c.label, kind: 'component', at: c.report.createdAt, url, ...f, open: f.open.slice(0, FEW), more: Math.max(0, f.open.length - FEW) + f.more, history: [...(before?.history ?? []), f.open.length + f.more].slice(-20) };
+  return { nodeId: c.nodeId, label: c.label, kind: 'component', at: c.report.createdAt, url, ...f, history: [...(before?.history ?? []), f.open.length + f.more].slice(-20) };
+}
+/** What is open, for a log. */
+export const inWords = (c: Pick<AgentCheck, 'open' | 'more'>): string[] => { const rest = c.open.length + c.more - FEW; return [...c.open.slice(0, FEW).map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`), ...(rest > 0 ? [`And ${rest} more`] : [])]; };
+/** Of a kept report, what is in it. */
+function reportOf(store: Store, id: unknown): Json | null {
+  if (typeof id !== 'string') return null;
+  try { const r: unknown = JSON.parse(readFileSync(store.getArtifact(id).path, 'utf8')); return isJson(r) ? r : null; } catch { return null; }
+}
+/** Two things with the same part and property are told apart by their order. */
+function named(items: Omit<CheckItem, 'id'>[], seen = new Map<string, number>()): CheckItem[] {
+  return items.map((d) => { const key = `${d.nodeId ?? d.selector ?? ''}|${d.property}`; const n = (seen.get(key) ?? 0) + 1; seen.set(key, n); return { id: n > 1 ? `${key}|${n}` : key, ...d }; });
+}
+/**
+ * A check as it is shown. Workflows from before every difference was kept have only the first few of them; the rest
+ * is taken from the report, if that is still there.
+ */
+export function wholeCheck(store: Store, sessionId: string, c: AgentCheck): AgentCheck {
+  if (c.loose) return c;
+  const old = { ...c, open: named(c.open.map((o) => ({ ...o, nodeId: null, selector: null }))), loose: [] };
+  if (c.kind === 'frame' && c.reportId) {
+    const r = reportOf(store, c.reportId);
+    return r ? { ...old, ...framed(r, c.open.length + c.more) } : old;
+  }
+  if (c.kind !== 'component' || !c.pictures) return old;
+  const { actual } = c.pictures;
+  const all = [...store.listArtifacts(sessionId), ...store.recentArtifacts('component-check', 500)].filter((a) => a.kind === 'component-check' && a.meta['nodeId'] === c.nodeId);
+  for (const a of all) {
+    const r = reportOf(store, a.id) as unknown as ComponentReport | null;
+    if (r?.artifacts.actual !== actual) continue;
+    const f = ofComponent(answerOf(r));
+    return { ...c, open: f.open, more: 0, loose: f.loose };
+  }
+  return old;
 }
 /** Parts of the page that have no name of their own. */
 const PART: Record<string, string> = { text: 'A text', icon: 'An icon', picture: 'A picture', box: 'A box' };
 export function ofComponent(v: Json): Found {
   const c = isJson(v['checks']) ? v['checks'] : {};
-  const of = (l: unknown) => list(l).map((d) => ({ name: say(d['name']) || 'The component', property: say(d['property'], 80), design: say(d['design'], 120), page: say(d['page'], 120) }));
-  const sure = of(v['differences']);
+  const id = (x: unknown) => say(x, 500) || null;
+  const of = (l: unknown) => list(l).map((d) => ({ name: say(d['name']) || 'The component', property: say(d['property'], 80), design: say(d['design'], 120), page: say(d['page'], 120), nodeId: id(d['nodeId']), selector: id(d['selector']) }));
+  const seen = new Map<string, number>();
+  const sure = named(of(v['differences']), seen);
   const result = v['result'] === 'matches' || v['result'] === 'differs' ? v['result'] : 'look';
-  const loose = [...of(v['unsure']), ...list(v['onlyInDesign']).map((d) => ({ name: say(d['name']), property: 'only in the design', design: say(d['text'], 120) || 'There', page: '' })), ...list(v['onlyOnPage']).map((d) => ({ name: say(d['text'], 80) || PART[String(d['kind'])] || 'Something', property: 'only on the page', design: '', page: 'There' })), ...list(v['otherNumbers']).map((d) => ({ name: say(d['name']), property: 'number of them', design: say(d['design']), page: say(d['page']) }))];
+  const loose = named([...of(v['unsure']), ...list(v['onlyInDesign']).map((d) => ({ name: say(d['name']), property: 'only in the design', design: say(d['text'], 120) || 'There', page: '', nodeId: id(d['id']), selector: null })), ...list(v['onlyOnPage']).map((d) => ({ name: say(d['text'], 80) || PART[String(d['kind'])] || 'Something', property: 'only on the page', design: '', page: 'There', nodeId: null, selector: id(d['selector']) })), ...list(v['otherNumbers']).map((d) => ({ name: say(d['name']), property: 'number of them', design: say(d['design']), page: say(d['page']), nodeId: null, selector: null }))], seen);
   const pics = isJson(v['pictures']) ? v['pictures'] : {};
   const el = isJson(v['element']) ? v['element'] : {};
-  return { result, passed: Number(c['passed'] ?? 0), of: Number(c['of'] ?? 0), open: result === 'differs' ? sure : result === 'look' ? loose : [], more: 0, pictures: pair(pics['design'], pics['page']), reportId: null, element: say(el['selector'], 300) || null, foundBy: el['foundBy'] ? 'looks' : el['component'] ? 'name' : 'selector' };
+  return { result, passed: Number(c['passed'] ?? 0), of: Number(c['of'] ?? 0), open: result === 'differs' ? sure : result === 'look' ? loose : [], more: 0, loose: result === 'differs' ? loose : [], pictures: pair(pics['design'], pics['page']), reportId: null, element: say(el['selector'], 300) || null, foundBy: el['foundBy'] ? 'looks' : el['component'] ? 'name' : 'selector' };
 }
-function ofFrame(v: Json): Found {
+/** What the report of a frame lists, up to what is kept of it. */
+function framed(report: Json, total: number): Pick<Found, 'open' | 'more'> {
+  const open = asItems(list(report['findings']).slice(0, MOST));
+  return { open, more: Math.max(0, total - open.length) };
+}
+/** Findings of a whole frame, called as in a check. */
+export const asItems = (findings: Json[]) => named(findings.map((d) => ({ name: say(d['nodeName']) || 'The frame', property: say(d['property'], 80), design: say(d['expected'], 120), page: say(d['actual'], 120), nodeId: say(d['nodeId'], 500) || null, selector: say(d['selector'], 500) || null })));
+function ofFrame(v: Json, report: Json | null): Found {
   const f = isJson(v['findings']) ? v['findings'] : {};
-  const top = list(f['top']).map((d) => ({ name: say(d['nodeName']) || 'The frame', property: say(d['property'], 80), design: say(d['expected'], 120), page: say(d['actual'], 120) }));
+  const top = asItems(list(f['top']));
   const art = isJson(v['artifacts']) ? v['artifacts'] : {};
   const total = Number(f['total'] ?? top.length);
-  return { result: v['verdict'] === 'pass' ? 'matches' : v['verdict'] === 'fail' ? 'differs' : 'look', passed: null, of: null, open: top, more: Math.max(0, total - top.length), pictures: pair(art['reference'], art['actual']), reportId: typeof v['reportId'] === 'string' ? v['reportId'] : null , element: null, foundBy: null };
+  return { result: v['verdict'] === 'pass' ? 'matches' : v['verdict'] === 'fail' ? 'differs' : 'look', passed: null, of: null, ...(report ? framed(report, total) : { open: top, more: Math.max(0, total - top.length) }), loose: [], pictures: pair(art['reference'], art['actual']), reportId: typeof v['reportId'] === 'string' ? v['reportId'] : null , element: null, foundBy: null };
 }
 function ofBehaviour(v: Json): Found {
   const all = list(v['checks']);
   const bad = all.filter((c) => c['status'] === 'fail' || c['status'] === 'not-implemented');
-  const open = (bad.length ? bad : all.filter((c) => c['status'] !== 'pass')).map((c) => ({ name: say(c['name']), property: say(c['trigger'], 80), design: say(c['action'], 120), page: say(c['detail'], 160) }));
+  const open = named((bad.length ? bad : all.filter((c) => c['status'] !== 'pass')).map((c) => ({ name: say(c['name']), property: say(c['trigger'], 80), design: say(c['action'], 120), page: say(c['detail'], 160), nodeId: say(c['nodeId'], 500) || null, selector: say(c['selector'], 500) || null })));
   const passed = all.filter((c) => c['status'] === 'pass').length;
-  return { result: bad.length ? 'differs' : all.length && passed === all.length ? 'matches' : 'look', passed, of: all.length, open, more: 0, pictures: null, reportId: null , element: null, foundBy: null };
+  return { result: bad.length ? 'differs' : all.length && passed === all.length ? 'matches' : 'look', passed, of: all.length, open, more: 0, loose: [], pictures: null, reportId: null , element: null, foundBy: null };
 }
 
 export interface StateSummary { nodeId: string; label: string; /** The worst of its checks. `null`: it was not checked. */ result: AgentCheck['result'] | null; /** Files were changed after its last check. */ stale: boolean }

@@ -131,7 +131,7 @@ fn files_round_trip_and_artifacts_are_written() {
     let (pa, pb) = (dir.join("a.png"), dir.join("b.png"));
     canvas(30, 30).save(&pa).unwrap();
     b.save(&pb).unwrap();
-    let (r, art) = compare_files(&pa, &pb, Some(&dir.join("out")), &[], &[], &Options::default()).unwrap();
+    let (r, art) = compare_files(&pa, &pb, Some(&dir.join("out")), &[], &[], &Covers::default(), &Options::default()).unwrap();
     assert_eq!(r.exact.different_pixels, 100);
     let heat = image::open(art.unwrap().heatmap).unwrap().to_rgb8();
     assert_eq!(heat.get_pixel(1, 1)[0], 255);
@@ -215,4 +215,47 @@ fn a_sample_shows_the_shape_at_any_size() {
     }
     assert_eq!(got[2], None);
     assert_eq!(got[3].as_ref().unwrap(), &vec![0; 6]);
+}
+
+#[test]
+fn pictures_are_covered_alike_and_only_their_common_area_is_left_out() {
+    let dir = std::env::temp_dir().join(format!("pixelforge-cover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let draw = |name: &str, x: u32, c: [u8; 3]| {
+        let mut i = canvas(200, 200);
+        fill(&mut i, x, 40, 80, 60, c);
+        fill(&mut i, 40, 140, 100, 20, [10, 10, 10]);
+        let p = dir.join(name);
+        i.save(&p).unwrap();
+        p
+    };
+    let at = |x: f64| vec![Area { within: vec![shape(x, 40.0, 80.0, 60.0, 0.0)], except: vec![] }];
+    let check = |b: &std::path::Path, x: f64| {
+        let covers = Covers { reference: at(20.0), actual: at(x) };
+        compare_files(&dir.join("a.png"), b, Some(&dir.join("out")), &[], &[], &covers, &Options::default()).unwrap()
+    };
+    draw("a.png", 20, [200, 30, 30]);
+
+    // Other pictures in the same place: nothing differs, and nothing in them is taken for equal.
+    let (r, art) = check(&draw("same.png", 20, [30, 30, 200]), 20.0);
+    assert_eq!((r.exact.different_pixels, r.mismatch_region_total), (0, 0));
+    assert_eq!(r.exact.total_pixels, 200 * 200 - 82 * 62);
+    let both = art.unwrap().covered.unwrap();
+    let [a, b] = [&both.reference, &both.actual].map(|p| load(std::path::Path::new(p)).unwrap().0);
+    assert_eq!(a, b);
+    assert_eq!(a.get_pixel(60, 70).0[..3], COVER);
+    assert_eq!(a.get_pixel(60, 150).0[..3], [10, 10, 10]);
+
+    // Off by a part of a pixel is no difference. Off by ten is one on either side, less the pixel that an outline may be off.
+    assert_eq!(check(&draw("near.png", 20, [30, 30, 200]), 20.4).0.exact.different_pixels, 0);
+    let (r, _) = check(&draw("moved.png", 30, [30, 30, 200]), 30.0);
+    assert_eq!((r.exact.different_pixels, r.mismatch_region_total), (2 * 9 * 62, 2));
+
+    // Without pictures, nothing is written or left out.
+    let (r, art) = compare_files(&dir.join("a.png"), &dir.join("a.png"), Some(&dir.join("out")), &[], &[], &Covers::default(), &Options::default()).unwrap();
+    assert!(r.ignored_percent == 0.0 && art.unwrap().covered.is_none());
+
+    cover_file(&dir.join("a.png"), &at(20.0), &dir.join("one.png")).unwrap();
+    assert_eq!(load(&dir.join("one.png")).unwrap().0.get_pixel(60, 70).0[..3], COVER);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1,6 +1,6 @@
 import type { ElementInfo } from '@pixelforge/browser-runner';
 import type { Rect } from '@pixelforge/shared-types';
-import { colorGap, families, parseColor, px, round, sameColor, visibleShadows } from './classify.ts';
+import { colorGap, families, parseColor, px, round, sameBorder, sameColor, visibleShadows } from './classify.ts';
 import { apart, hex, lookOfElement, lookOfNode, type Look } from './lookalike.ts';
 import { looseText, type MappedNode } from './mapping.ts';
 
@@ -345,7 +345,7 @@ function compareBox(base: Pick<PartDifference, 'nodeId' | 'name' | 'selector' | 
   else if (want.fill !== 'picture' && got.fill !== 'picture') check(want.fill === got.fill, { ...base, confidence: base.confidence * 0.8, property: 'background', design: want.fill ?? 'none', page: got.fill ?? 'none', difference: 'only in one of them' });
   if ((want.fill || want.border) && (got.fill || got.border)) check(Math.abs(want.radius - got.radius) <= 0.5 || (want.radius >= want.height / 2 - 0.5 && got.radius >= got.height / 2 - 0.5), { ...base, property: 'border-radius', design: round(want.radius), page: round(got.radius), difference: `${round(got.radius - want.radius)}px` });
   if (want.border && got.border) {
-    check(Math.abs(want.border.width - got.border.width) <= 0.25, { ...base, property: 'border-width', design: want.border.width, page: got.border.width, difference: `${round(got.border.width - want.border.width)}px` });
+    check(sameBorder(want.border.width, got.border.width), { ...base, property: 'border-width', design: want.border.width, page: got.border.width, difference: `${round(got.border.width - want.border.width)}px` });
     const [e, f] = [parseColor(want.border.color)!, parseColor(got.border.color)!];
     check(sameColor(e, f, 2), { ...base, property: 'border-color', design: want.border.color, page: got.border.color, difference: colorGap(e, f) });
   } else check(!want.border && !got.border, { ...base, confidence: base.confidence * 0.8, property: 'border', design: want.border ? `${round(want.border.width)}px ${want.border.color}` : 'none', page: got.border ? `${round(got.border.width)}px ${got.border.color}` : 'none', difference: 'only in one of them' });

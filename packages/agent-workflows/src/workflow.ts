@@ -8,7 +8,7 @@ import { parseFigmaUrl } from '@pixelforge/figma-rest';
 import { PixelForgeError, type BehaviourCheck } from '@pixelforge/shared-types';
 import type { Deleted, Run, RunStatus, Store } from '@pixelforge/storage';
 import type { Criteria, ImageRule, IterationSummary, VisualTester } from '@pixelforge/visual-testing';
-import { agentView, alive, asCheck, type AgentCheck } from './agent-work.ts';
+import { agentView, alive, asCheck, inWords, wholeCheck, type AgentCheck } from './agent-work.ts';
 import { describeDesign, type Brief } from './brief.ts';
 import { checkLink } from './link-check.ts';
 import { applyChanges, fileSha, rollback, type Change, writtenIn } from './changes.ts';
@@ -319,7 +319,7 @@ export class Workflows {
           const one = brief.kind === 'component' || brief.kind === 'part';
           log('decision', `"${brief.name}" is ${KINDS[brief.kind]}, not a screen: ${brief.why}. So ${one ? 'it is looked for on the page, and compared with the element that shows it' : 'what it shows is looked for on the page, and each state is compared with the element that shows it'}`, { kind: brief.kind });
           log('tool', `Page: ${input.url}`);
-          const r = await retry('Comparing', () => checkLink(tester, { designId: design.id, brief, url: input.url!, about: input.about, selector: input.rootSelector, device: input.device, unlessAlone: one, browser: { browser: input.browser, colorScheme: input.colorScheme, allowedHosts: this.#d.allowedHosts } })).catch((e: unknown) => {
+          const r = await retry('Comparing', () => checkLink(tester, { designId: design.id, brief, url: input.url!, about: input.about, selector: input.rootSelector, device: input.device, images: input.images, unlessAlone: one, browser: { browser: input.browser, colorScheme: input.colorScheme, allowedHosts: this.#d.allowedHosts } })).catch((e: unknown) => {
             if (e instanceof PixelForgeError && e.code === 'page_shows_only_this') return null;
             throw e;
           });
@@ -327,7 +327,7 @@ export class Workflows {
             save({ designId: design.id, nodeId: asked });
             const longest = Math.max(...(brief.size ?? [1, 1]));
             const picture = brief.size ? await designs.reference(design.id, asked, { scale: Math.max(0.1, Math.min(2, Math.round((1500 / longest) * 100) / 100)), sessionId: session }).catch(() => null) : null;
-            store.adoptArtifacts(session, r.checks.flatMap((c) => [c.artifact.id, c.reference.id, c.actual.id]));
+            store.adoptArtifacts(session, r.checks.flatMap((c) => [c.artifact.id, c.reference.id, c.actual.id, ...Object.values(c.report.artifacts.originals ?? {})]));
             const parts: PartsCheck = {
               name: brief.name, kind: brief.kind, why: brief.why, picture: picture?.artifact.id ?? null, url: input.url!, window: { openedAs: r.window.openedAs, width: r.window.width }, by: r.by,
               about: input.about?.trim() && r.understood ? { said: input.about.trim(), ...r.understood } : null,
@@ -338,7 +338,7 @@ export class Workflows {
             if (parts.about) log(parts.about.words.length ? 'decision' : 'warning', parts.about.words.length ? `"${parts.about.words.join('", "')}" in your description chose ${parts.about.kept} of ${parts.about.of} states` : 'Nothing in the design is called as in your description, so every state was looked for');
             if (!parts.checks.length) throw new PixelForgeError('component_not_on_page', `Nothing on ${input.url} looks like what "${brief.name}" shows`, 'It may need another address, a state that the page has to be brought into first, or another device.');
             log('tool', `Opened as a ${r.window.openedAs}, ${r.window.width} px wide. ${parts.by === 'looks' ? 'The elements were found by what the component is made of' : 'The elements were found by the selector'}`, r.window.assumed ? { assumed: r.window.assumed } : undefined);
-            for (const c of parts.checks) log('tool', `Compared "${c.label}" with ${c.element}: ${c.result === 'matches' ? 'everything that was compared agrees' : c.result === 'differs' ? `${c.open.length + c.more} ${c.open.length + c.more === 1 ? 'difference' : 'differences'}` : 'no certain difference, but something to look at'} (${c.passed} of ${c.of} checks passed)`, c.open.length ? { open: c.open.map((o) => `${o.name}: ${o.property} is ${o.page || 'missing'}, ${o.design || 'nothing'} in the design`) } : undefined);
+            for (const c of parts.checks) log('tool', `Compared "${c.label}" with ${c.element}: ${c.result === 'matches' ? 'everything that was compared agrees' : c.result === 'differs' ? `${c.open.length + c.more} ${c.open.length + c.more === 1 ? 'difference' : 'differences'}` : 'no certain difference, but something to look at'} (${c.passed} of ${c.of} checks passed)`, c.open.length ? { open: inWords(c) } : undefined);
             for (const m of parts.missing) log('info', `"${m.label}" was not compared: ${m.why}`);
             enter('report');
             log('info', `Finished: ${verdictOf(parts)}`, { compared: parts.checks.length, leftOut: parts.missing.length });
@@ -474,7 +474,7 @@ export class Workflows {
       const measure = async (against?: IterationSummary): Promise<Measured> => {
         const r = await retry('Comparing', () => tester.compareFrame({
           designId: design.id, nodeId, scale: input.scale ?? 1, sessionId: session, capture: { url: pageUrl, rootSelector, browser: input.browser, colorScheme: input.colorScheme, device: input.device, allowedHosts: this.#d.allowedHosts },
-          ...(input.criteria ? { criteria: input.criteria } : {}), images: input.images ?? (input.mode === 'existing' ? 'placeholder' : 'exact'), against,
+          ...(input.criteria ? { criteria: input.criteria } : {}), images: input.images, against,
         }));
         save({ lastReport: r.reportArtifact.id });
         return { report: r.report, reportId: r.reportArtifact.id, summary: r.summary };
@@ -635,15 +635,18 @@ export function designOf(run: Run): { fileKey: string; /** The node it built. */
   if (m) { const at = m[2] === 'file' ? null : m[2]!; return { fileKey: m[1]!, nodeId: nodeId ?? (run.input['nodeId'] as string | undefined) ?? at, designNodeId: at }; }
   try { const t = parseFigmaUrl(from); return { fileKey: t.fileKey, nodeId: nodeId ?? t.nodeId, designNodeId: t.nodeId }; } catch { return null; }
 }
-export function describeRun(store: Store, id: string) {
+/** With `brief`, checks stay as they were stored. That is enough for a list, and reads no reports. */
+export function describeRun(store: Store, id: string, o: { brief?: boolean } = {}) {
   const run = store.getRun(id);
   const { owner, steps, unfixed, generated, parts, ...state } = run.state as State;
-  const agent = agentView(run);
+  const whole = (c: AgentCheck) => (o.brief ? c : wholeCheck(store, run.sessionId, c));
+  const seen = agentView(run);
+  const agent = seen && { ...seen, checks: seen.checks.map(whole) };
   const last = state.lastReport ? store.listIterations(run.sessionId).find((i) => i.reportArtifact === state.lastReport) : undefined;
   return {
     runId: run.id, sessionId: run.sessionId, status: run.status, stage: run.stage, error: run.error, /** What an agent did, if it is the work of one. */ agent, interrupted: !agent && run.status === 'running' && !alive(owner), createdAt: run.createdAt, updatedAt: run.updatedAt, input: run.input,
     /** Set where the design is no screen: its states were looked for on the page and compared one by one. */
-    parts: parts ?? null,
+    parts: parts ? { ...parts, checks: parts.checks.map(whole) } : null,
     verdict: last?.summary['verdict'] ?? (parts?.checks.length ? verdictOf(parts) : null), visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: state.lastReport ?? null, stopped: state.stopped ?? null,
     designId: state.designId ?? null, component: generated && { name: generated.component, file: generated.componentFile, files: [...generated.files, ...generated.assets.map((a) => a.path)], reused: generated.reused, decisions: generated.decisions, notes: generated.notes, behaviour: generated.behaviour ?? [] },
     interactions: state.interactions ?? null,

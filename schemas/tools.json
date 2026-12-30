@@ -1608,7 +1608,7 @@
           }
         },
         "images": {
-          "description": "\"placeholder\": pictures in the design stand for others, so only their place, size and shape are judged. \"exact\": the page must show the same pictures. Default: the setting, or \"exact\" for a component written from the design",
+          "description": "\"placeholder\": what pictures show is not judged. They are covered with the same gray in both, and only their place, size and shape count. \"exact\": the page must show the same pictures. Default: the setting",
           "type": "string",
           "enum": [
             "placeholder",
@@ -2379,6 +2379,14 @@
             "exact"
           ]
         },
+        "images": {
+          "description": "\"placeholder\": what pictures show is not compared, and they are covered with the same gray in both. \"exact\": they are left as they are, for you to look at. Default: the setting",
+          "type": "string",
+          "enum": [
+            "placeholder",
+            "exact"
+          ]
+        },
         "limit": {
           "default": 6,
           "description": "How many states are compared at most",
@@ -2582,7 +2590,7 @@
           }
         },
         "images": {
-          "description": "\"placeholder\": pictures in the design stand for others, so only their place, size and shape are judged. \"exact\": the page must show the same pictures. Default: the setting, or \"exact\" for a component written from the design",
+          "description": "\"placeholder\": what pictures show is not judged. They are covered with the same gray in both, and only their place, size and shape count. \"exact\": the page must show the same pictures. Default: the setting",
           "type": "string",
           "enum": [
             "placeholder",
@@ -2731,7 +2739,7 @@
           }
         },
         "images": {
-          "description": "\"placeholder\": pictures in the design stand for others, so only their place, size and shape are judged. \"exact\": the page must show the same pictures. Default: the setting, or \"exact\" for a component written from the design",
+          "description": "\"placeholder\": what pictures show is not judged. They are covered with the same gray in both, and only their place, size and shape count. \"exact\": the page must show the same pictures. Default: the setting",
           "type": "string",
           "enum": [
             "placeholder",
@@ -2868,7 +2876,7 @@
           }
         },
         "images": {
-          "description": "\"placeholder\": pictures in the design stand for others, so only their place, size and shape are judged. \"exact\": the page must show the same pictures. Default: the setting, or \"exact\" for a component written from the design",
+          "description": "\"placeholder\": what pictures show is not judged. They are covered with the same gray in both, and only their place, size and shape count. \"exact\": the page must show the same pictures. Default: the setting",
           "type": "string",
           "enum": [
             "placeholder",

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { artifactUrl, get, go, href, post, useAction, useLoad, type Route } from '../api.ts';
 import { History } from '../chart.tsx';
 import { Button, LinkButton, Segmented, Tabs } from '../controls.tsx';
+import { FixAll, FixOne, FixState, leftOf, type Fixes } from '../fix.tsx';
 import { Icon } from '../icons.tsx';
 import { ask, Dialog, toast } from '../overlay.tsx';
 import { useOverview } from '../overview-data.ts';
@@ -26,7 +27,7 @@ import {
   When,
 } from '../ui.tsx';
 
-type Report = FrameReport & { reportId: string; sessionId: string | null; iterations: Iteration[] };
+type Report = FrameReport & Fixes & { reportId: string; sessionId: string | null; iterations: Iteration[] };
 const VIEWS = [
   ['reference', 'Figma'],
   ['actual', 'Browser'],
@@ -204,7 +205,12 @@ function Baselines({
 }
 
 function Comparison({ id, route }: { id: string; route: Route }) {
-  const { data: r, error, reload } = useLoad(id, () => get<Report>(`/api/report/${id}`), { live: ['sessions'] });
+  const {
+    data: r,
+    error,
+    reload,
+  } = useLoad(id, () => get<Report>(`/api/report/${id}`), { live: ['sessions', 'runs'] });
+  const [bare, setBare] = useState(false);
   const [view, setView] = useState<View>('actual');
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -227,8 +233,15 @@ function Comparison({ id, route }: { id: string; route: Route }) {
   const [active, setActive] = useState<string | null>(null);
   const [side, setSide] = useState<Side>('findings');
   const node = route.query.get('n');
-  const ref = usePixels(r ? artifactUrl(r.artifacts.reference) : null);
-  const act = usePixels(r ? artifactUrl(r.artifacts.actual) : null);
+  const originals = r?.artifacts.originals;
+  const showBare = (v: boolean) => {
+    setBare(v);
+    if (view !== 'reference' && view !== 'actual') setView('actual');
+  };
+  /** With the pictures covered, as they were compared, or as they were. */
+  const both = bare && originals ? originals : r?.artifacts;
+  const ref = usePixels(both ? artifactUrl(both.reference) : null);
+  const act = usePixels(both ? artifactUrl(both.actual) : null);
   const mapped = useMemo(() => new Map(r?.mapping.mapped.map((m) => [m.nodeId, m])), [r]);
   const boxes = useMemo<Box[]>(
     () =>
@@ -296,7 +309,11 @@ function Comparison({ id, route }: { id: string; route: Route }) {
       <div className="panes compare">
         <div className="centre">
           <Stage
-            layers={VIEWS.map(([k, label]) => ({ id: k, url: artifactUrl(r.artifacts[k]), label }))}
+            layers={VIEWS.map(([k, label]) => ({
+              id: k,
+              url: artifactUrl(k === 'reference' || k === 'actual' ? both![k] : r.artifacts[k]),
+              label,
+            }))}
             active={view}
             size={size}
             boxes={boxes}
@@ -348,8 +365,26 @@ function Comparison({ id, route }: { id: string; route: Route }) {
           <div id="side" role="tabpanel">
             {side === 'findings' && (
               <>
-                <NotJudged of={r.pictures} />
+                <FixState of={r.fixes} />
+                <NotJudged of={r.pictures} bare={bare} onBare={originals && showBare} />
+                {r.findings.length > 1 && (
+                  <div className="fix-all">
+                    <FixAll
+                      primary
+                      of={r}
+                      {...leftOf(
+                        r,
+                        r.reportId,
+                        r.createdAt,
+                        r.findings,
+                        (f) => f.id,
+                        (f) => (i) => i.ref === f.id,
+                      )}
+                    />
+                  </div>
+                )}
                 <Findings
+                  r={r}
                   items={r.findings}
                   active={active}
                   onPick={(f) => {
@@ -385,8 +420,8 @@ function Comparison({ id, route }: { id: string; route: Route }) {
                       {score.ignoredPercent > 0 && (
                         <p className="field-hint">
                           {score.ignoredPercent >= 100
-                            ? 'Not judged, because a picture that may differ covers it.'
-                            : `${percent(score.ignoredPercent, 0)} of it is covered by a picture that may differ. These numbers are about the rest.`}
+                            ? 'Not judged, because it lies in a picture, or on one.'
+                            : `${percent(score.ignoredPercent, 0)} of it lies in a picture. These numbers are about the rest.`}
                         </p>
                       )}
                       <Facts
@@ -403,6 +438,7 @@ function Comparison({ id, route }: { id: string; route: Route }) {
                   )}
                   <Section title="Findings">
                     <Findings
+                      r={r}
                       items={r.findings.filter((f) => f.nodeId === node)}
                       active={active}
                       onPick={(f) => setActive(f.id === active ? null : f.id)}
@@ -478,11 +514,13 @@ const Colour = ({ v }: { v: string | null }) => (v ? <Swatch v={v} /> : <>outsid
 const text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 
 function Findings({
+  r,
   items,
   active,
   onPick,
   onNode,
 }: {
+  r: Report;
   items: Finding[];
   active: string | null;
   onPick: (f: Finding) => void;
@@ -502,6 +540,13 @@ function Findings({
               {f.property}: {f.difference}
             </small>
           </button>
+          <FixOne
+            of={r}
+            about={{ report: r.reportId, ids: [f.id] }}
+            at={r.createdAt}
+            which={(i) => i.ref === f.id}
+            name={`${f.property} of ${f.nodeName ?? f.selector ?? 'the page'}`}
+          />
           {f.id === active && (
             <div>
               <div className="change">
@@ -542,21 +587,39 @@ const SHOWS: Record<Picture['status'], [string, string]> = {
   broken: ['fail', 'did not load'],
 };
 /** A result must not look better than it is: what no number covers is said before the numbers. */
-function NotJudged({ of }: { of: PictureReport | undefined }) {
-  const other = of?.items.filter((p) => p.status === 'different').length ?? 0;
+function NotJudged({
+  of,
+  bare = false,
+  onBare,
+}: {
+  of: PictureReport | undefined;
+  /** The pictures are shown as they were. */
+  bare?: boolean;
+  onBare?: ((v: boolean) => void) | undefined;
+}) {
   if (!of?.whole) return null;
+  // Reports from before pictures were covered left out those that were different.
+  const covered = of.items.filter((p) => p.covered ?? p.status === 'different');
+  const n = covered.length;
+  const gray = covered.some((p) => p.covered);
   return (
     <div className="notice info left-out">
       <Icon name="image" />
       <div>
         <strong>
-          {other === 1 ? 'One picture is' : `${other} pictures are`} not the design’s, {percent(of.ignoredPercent, 1)}{' '}
-          of the frame
+          {n === 1 ? 'One picture is' : `${n} pictures are`}{' '}
+          {gray ? 'covered with the same gray in both' : 'not the design’s'}, {percent(of.ignoredPercent, 1)} of the
+          frame
         </strong>
         <span>
-          Place, size and shape were judged. The pixels in {other === 1 ? 'it' : 'them'} were not. With{' '}
-          {other === 1 ? 'it' : 'them'}, {percent(of.whole.visibleDifferencePercent)} visibly differs.
+          Place, size and shape were judged, not what {n === 1 ? 'it shows' : 'they show'}. With{' '}
+          {n === 1 ? 'it' : 'them'}, {percent(of.whole.visibleDifferencePercent)} visibly differs.
         </span>
+        {gray && onBare && (
+          <button type="button" className="more" aria-pressed={bare} onClick={() => onBare(!bare)}>
+            Show what was covered
+          </button>
+        )}
       </div>
     </div>
   );

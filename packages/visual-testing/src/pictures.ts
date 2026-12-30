@@ -1,10 +1,12 @@
 import type { ElementInfo } from '@pixelforge/browser-runner';
 import type { ImageReport, IgnoredArea, Rect, RegionScore, Shape } from '@pixelforge/shared-types';
+import { px } from './classify.ts';
+import type { PartPair } from './component.ts';
 import { type MappedNode, type MappingResult } from './mapping.ts';
 
 /**
- * `exact`: the page must show the design's own pictures. `placeholder`: the design's pictures stand for others,
- * so only whether there is one, its place, size and shape are judged.
+ * `exact`: the page must show the design's own pictures. `placeholder`: what a picture shows is not judged. It is
+ * covered with the same gray in both, so only whether there is one, its place, size and shape count.
  */
 export const IMAGE_RULES = ['placeholder', 'exact'] as const;
 export type ImageRule = (typeof IMAGE_RULES)[number];
@@ -15,10 +17,12 @@ export interface Picture {
   /** Element that shows it, if there is one. */
   selector: string | null;
   /**
-   * `same`: looks like the design's, so its pixels were compared. `different`: shows something else, so they were not.
+   * `same`: looks like the design's. `different`: shows something else.
    * `missing`: the page has no picture there. `broken`: it did not load. The last two are faults.
    */
   status: 'same' | 'different' | 'missing' | 'broken';
+  /** Covered in both, so its pixels were not judged. Reports made before that was done do not say. */
+  covered?: boolean;
   /** The design has only a plain shape here, not a picture. */
   drawn: boolean;
   /** Shown out of its proportions. */
@@ -43,6 +47,7 @@ const area = (r: Rect) => r.width * r.height;
 const shared = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 /** Small enough to be an icon. */
 const TINY = 24;
+const ICON = 32;
 
 /** Places where the design or the page shows a picture. `nodes` are in the order they are painted. */
 export function findPictures(nodes: MappedNode[], mapping: MappingResult, elements: ElementInfo[]): Found[] {
@@ -91,8 +96,9 @@ export function describePictures(found: Found[], first: ImageReport, scale: numb
 /**
  * What the pictures cover: their own outline, cut by every parent that clips, without what is drawn over them and
  * hides them. Whatever is see-through on top cannot be told apart from the picture, so it is left out with it.
+ * Where the design draws a picture itself, what is inside lies not on it but is it, unless the page shows it apart (`apart`).
  */
-export function pictureAreas(found: Found[], nodes: MappedNode[], scale: number): IgnoredArea[] {
+export function pictureAreas(found: Found[], nodes: MappedNode[], scale: number, apart: (nodeId: string, picture: ElementInfo) => boolean): IgnoredArea[] {
   const byId = new Map(nodes.map((n) => [n.node.id, n]));
   const shape = ({ node, region }: MappedNode): Shape => {
     const { x, y, width, height } = region.bounds;
@@ -105,10 +111,76 @@ export function pictureAreas(found: Found[], nodes: MappedNode[], scale: number)
       && ['RECTANGLE', 'FRAME', 'INSTANCE', 'COMPONENT', 'ELLIPSE'].includes(n.node.nodeType) && area(n.region.bounds) === area(n.region.visibleBounds)
       && style.fills.some((f) => f.visible && f.kind === 'solid' && f.opacity === 1 && (f.hex?.length === 7 || /^#.{6}ff$/i.test(f.hex ?? '')));
   };
-  return found.map(({ node, at }) => {
+  const inside = (n: MappedNode, top: MappedNode) => { for (let p = n.node.parentId; p; p = byId.get(p)?.node.parentId ?? null) if (p === top.node.id) return true; return false; };
+  return found.map(({ node, at, element, drawn }) => {
+    const partOf = (n: MappedNode) => drawn && !!element && inside(n, node) && !apart(n.node.id, element);
     const within = [shape(node)];
     for (let p = node.node.parentId ? byId.get(node.node.parentId) : undefined; p; p = p.node.parentId ? byId.get(p.node.parentId) : undefined) if (p.node.geometry.clipsContent && upright(p)) within.push(shape(p));
-    return { within, except: nodes.slice(at + 1).filter((n) => shared(n.region.bounds, node.region.visibleBounds) > 0 && hides(n)).map(shape) };
+    return { within, except: nodes.slice(at + 1).filter((n) => shared(n.region.bounds, node.region.visibleBounds) > 0 && hides(n) && !partOf(n)).map(shape) };
+  });
+}
+
+/** Whether what it shows is somebody's content. What is drawn in lines, and looks on the page as it was drawn, is a part of the design. */
+export const toCover = (f: Found, status: Picture['status']): boolean => !!f.element && (status === 'different' || (status === 'same' && !(f.drawn && f.element.picture!.vector)));
+
+const hasImage = (n: MappedNode) => !n.node.typography && n.node.style.fills.some((f) => f.visible && f.kind === 'image');
+/** Shows a photograph or the like, and not a drawing in lines. Of a background, only its box says which. */
+const isPhoto = (e: ElementInfo) => !!e.picture && e.picture.loaded !== false && e.picture.kind !== 'svg' && !e.picture.vector;
+/**
+ * The pictures of one component in either image. No pixel of these is counted, so every one is covered: what is shown
+ * is for somebody to look at, and there a picture must not draw the eye. What did not load is a fault and stays.
+ */
+export function picturesIn(nodes: MappedNode[], elements: ElementInfo[], pairs: PartPair[]): { design: Found[]; page: ElementInfo[] } {
+  const large = (r: Rect) => r.width > ICON || r.height > ICON;
+  const texts = nodes.filter((n) => n.node.typography?.characters.trim());
+  const paired = new Map(pairs.flatMap((p) => { const e = elements.find((x) => x.selector === p.selector && x.picture); return e ? [[p.nodeId, e] as const] : []; }));
+  const design = nodes.flatMap((node, at): Found[] => {
+    const element = paired.get(node.node.id) ?? null;
+    const plain = !texts.some((t) => shared(t.region.bounds, node.region.bounds) > 0.5 * area(t.region.bounds));
+    return hasImage(node) ? (element || large(node.region.bounds) ? [{ node, at, element, drawn: false }] : []) : element && isPhoto(element) && large(element.rect) && plain ? [{ node, at, element, drawn: true }] : [];
+  });
+  const theirs = new Set(design.flatMap((d) => (d.element && d.element.picture!.loaded !== false ? [d.element] : [])));
+  return { design, page: elements.filter((e) => area(e.rect) > 0 && (theirs.has(e) || (isPhoto(e) && large(e.rect)))) };
+}
+
+/** Corners as computed styles have them, in px. */
+function radiiOf(s: Record<string, string>, { width, height }: Rect): NonNullable<Shape['radii']> {
+  return (['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const).map((c) => { const v = s[`border-${c}-radius`] ?? '0'; return v.includes('%') ? (parseFloat(v) / 100) * Math.min(width, height) : px(v) ?? 0; }) as NonNullable<Shape['radii']>;
+}
+/** The same for pictures on the page. `offset` and `scale` lead from the elements to the pixels of the screenshot. */
+export function elementAreas(shown: ElementInfo[], elements: ElementInfo[], offset: { x: number; y: number }, scale: number): IgnoredArea[] {
+  const shape = (e: ElementInfo, inner: 'border' | 'padding' | 'content'): Shape => {
+    const s = e.styles;
+    const side = (d: string) => (inner === 'border' ? 0 : (px(s[`border-${d}-width`]) ?? 0) + (inner === 'content' ? px(s[`padding-${d}`]) ?? 0 : 0));
+    const [top, right, bottom, left] = ['top', 'right', 'bottom', 'left'].map(side) as [number, number, number, number];
+    const { x, y, width, height } = e.rect;
+    const cut = Math.min(top, right, bottom, left);
+    const round = (['top-left', 'top-right', 'bottom-right', 'bottom-left']).every((c) => { const v = s[`border-${c}-radius`] ?? '0'; return v.includes('%') && parseFloat(v) >= 50; });
+    return {
+      rect: { x: (x + offset.x + left) * scale, y: (y + offset.y + top) * scale, width: Math.max(0, width - left - right) * scale, height: Math.max(0, height - top - bottom) * scale },
+      radii: radiiOf(s, e.rect).map((r) => Math.max(0, r - cut) * scale) as NonNullable<Shape['radii']>, ellipse: round,
+    };
+  };
+  return shown.map((e) => {
+    const within = [shape(e, e.picture?.kind === 'background' ? 'padding' : 'content')];
+    let place = e.styles['position'];
+    for (let p = e.parent === null ? undefined : elements[e.parent]; p; p = p.parent === null ? undefined : elements[p.parent]) {
+      const s = p.styles;
+      const holds = (s['transform'] ?? 'none') !== 'none';
+      // What is taken out of the flow is cut only by what it is placed in.
+      if (!holds && (place === 'fixed' || (place === 'absolute' && s['position'] === 'static'))) continue;
+      place = s['position'];
+      // These cut at the edge of the window, whatever their own size is.
+      if (p.tag === 'html' || p.tag === 'body') continue;
+      const [x, y] = [s['overflow-x'], s['overflow-y']].map((v) => !!v && v !== 'visible');
+      if (!x && !y) continue;
+      const cut = shape(p, 'padding');
+      const far = 1e6;
+      if (!x) cut.rect = { ...cut.rect, x: -far, width: 2 * far };
+      if (!y) cut.rect = { ...cut.rect, y: -far, height: 2 * far };
+      within.push(x && y ? cut : { rect: cut.rect });
+    }
+    return { within, except: (e.picture?.over ?? []).flatMap((i) => (elements[i] ? [shape(elements[i], 'border')] : [])) };
   });
 }
 

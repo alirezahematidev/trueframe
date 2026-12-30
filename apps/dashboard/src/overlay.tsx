@@ -119,6 +119,8 @@ export const Toasts = () =>
     document.body,
   );
 
+/** How many windows are open. Only the one on top answers to keys. */
+let windows = 0;
 /** A window over the page. Focus stays inside and returns to where it was. */
 export function Dialog({
   title,
@@ -146,7 +148,9 @@ export function Dialog({
       ),
     ];
     (box.current!.querySelector<HTMLElement>('[data-first]') ?? box.current!).focus();
+    const level = ++windows;
     const key = (e: KeyboardEvent) => {
+      if (level !== windows) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         close();
@@ -168,7 +172,7 @@ export function Dialog({
     document.documentElement.classList.add('locked');
     return () => {
       document.removeEventListener('keydown', key, true);
-      document.documentElement.classList.remove('locked');
+      if (!--windows) document.documentElement.classList.remove('locked');
       before?.focus?.();
     };
   }, []);

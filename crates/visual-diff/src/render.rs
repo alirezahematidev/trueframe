@@ -1,10 +1,10 @@
 use crate::image_io::flatten;
 use crate::metrics::Maps;
-use crate::{Artifacts, DiffError, Options};
+use crate::{Artifacts, DiffError, Options, Pair};
 use image::{Rgb, RgbImage, RgbaImage};
 use std::path::Path;
 
-pub fn write(dir: &Path, a: &RgbaImage, b: &RgbaImage, m: &Maps, o: &Options) -> Result<Artifacts, DiffError> {
+pub fn write(dir: &Path, a: &RgbaImage, b: &RgbaImage, m: &Maps, covered: bool, o: &Options) -> Result<Artifacts, DiffError> {
     std::fs::create_dir_all(dir).map_err(|e| DiffError::Write(dir.display().to_string(), e.to_string()))?;
     let (fa, fb) = (flatten(a, o.background), flatten(b, o.background));
     let (w, h) = (m.width as u32, m.height as u32);
@@ -37,5 +37,6 @@ pub fn write(dir: &Path, a: &RgbaImage, b: &RgbaImage, m: &Maps, o: &Options) ->
         img.save(&p).map_err(|e| DiffError::Write(p.clone(), e.to_string()))?;
         Ok(p)
     };
-    Ok(Artifacts { heatmap: save("heatmap.png", &heatmap)?, overlay: save("overlay.png", &overlay)?, mask: save("difference.png", &mask)? })
+    let covered = if covered { Some(Pair { reference: save("reference.png", &fa)?, actual: save("actual.png", &fb)? }) } else { None };
+    Ok(Artifacts { covered, heatmap: save("heatmap.png", &heatmap)?, overlay: save("overlay.png", &overlay)?, mask: save("difference.png", &mask)? })
 }

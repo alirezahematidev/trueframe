@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { connection, get, href, listen, signIn, useLoad, useRoute, type ApiError } from './api.ts';
 import { ChooseProject } from './choose.tsx';
 import { Button, LinkButton, Segmented } from './controls.tsx';
+import { FixRequestText } from './fix.tsx';
 import { Folders } from './folders.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Questions, Tips, Toasts } from './overlay.tsx';
@@ -90,6 +91,7 @@ function App() {
         ready && <Shell />
       )}
       <Folders />
+      <FixRequestText />
       <Questions />
       <Removals />
       <Toasts />

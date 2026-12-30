@@ -162,18 +162,22 @@ the pixels of what it draws count like all others. The report names these elemen
 
 ## Pictures
 
-A design often holds placeholders where the page shows real pictures. By default (`images:
-"placeholder"`) such a difference is not a mistake:
+A design often holds placeholders where the page shows real pictures. What a picture shows
+should not decide a comparison, so by default (`images: "placeholder"`) both sides are painted
+over with the same gray (`#C3C7CE`) before they are compared:
 
-- A picture that looks like the design's is compared like everything else.
-- One that shows something else is left out of the image metrics, and the report names it.
-  Its place, size, corners and proportions still count, and so does everything painted over it.
-- A picture that is missing, did not load or is stretched is a mistake.
+- What a picture shows does not count, whether it is the design's or another. Its place, size,
+  corners and proportions still do, and so does everything opaque that lies on it, such as a
+  badge. What is see-through there, such as a text or an icon right on a photo, is covered with
+  it. Its styles are still compared.
+- Icons and other vector art are no pictures in this sense. They are compared as they are.
+- A picture that is missing, did not load or is stretched is a mistake, and stays visible.
 
-The report also gives the metrics with nothing left out, and how much of the frame was not
-judged. MS-SSIM cannot leave parts out, so it is `null` then. Set `images` to `exact`, for all
-comparisons or for one, if the page must show the design's own pictures. That is the default
-for a component PixelForge has just written, since it uses the pictures from Figma.
+This holds for whole frames and for single components. The report names the pictures, says how
+much of the frame they are, and gives the metrics with nothing left out. MS-SSIM cannot leave
+parts out, so it is `null` then. Both screenshots are also kept as they were: **Show what was
+covered** brings them back in the dashboard. Set `images` to `exact`, for all comparisons or
+for one, if the page must show the design's own pictures.
 
 ## Verdict
 

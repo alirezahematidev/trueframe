@@ -528,10 +528,20 @@ button.work-twin:hover { border-color: var(--edge) }
 .work-twin.none { place-items: center; grid-template-columns: 1fr; background: var(--sunken); color: var(--soft) }
 .work-stale-note { display: flex; align-items: center; gap: 6px; color: var(--warn); font-size: 13px }
 .work-diffs { display: grid; gap: 5px; margin-top: 4px; font-size: 13px }
-.work-diffs li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 5px 10px; border-radius: 6px; background: var(--sunken) }
+.work-diffs li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 78px; align-items: center; gap: 12px; padding: 4px 6px 4px 10px; border-radius: 6px; background: var(--sunken) }
 .work-diffs .head { padding-block: 0; background: none; color: var(--soft); font-size: 12px }
 .work-diffs li > * { min-width: 0; overflow-wrap: anywhere }
 .work-diffs b { font-weight: 500 }
+.work-diffs li > div { display: flex; justify-content: flex-end }
+.work-diffs li .btn { min-height: 26px; padding-inline: 8px }
+.work-diffs + .disclosure, .more + .disclosure { margin-top: 4px }
+.disclosure .soft + .work-diffs { margin-top: 8px }
+.work-now > div { flex: 1; min-width: 0 }
+.work-now > div > span { display: block; color: var(--soft); overflow-wrap: anywhere }
+.work-now > .actions { flex: none; display: flex; gap: 8px }
+.fix-said { display: block; margin-top: 2px; white-space: pre-line; max-height: 160px; overflow-y: auto }
+.fix-all { display: flex; justify-content: flex-end; margin-bottom: 10px }
+.request { margin-top: 12px; max-height: min(52vh, 480px) }
 .work-state .more { justify-self: start }
 .pictures .pair { border-radius: 10px; overflow: hidden }
 .pictures .pair > span { aspect-ratio: auto; height: min(56vh, 520px) }
@@ -702,13 +712,16 @@ button.work-twin:hover { border-color: var(--edge) }
 .plain li { display: flex; align-items: center; gap: 8px }
 .plain .soft { margin-inline-start: auto; flex: none }
 .findings { margin: -4px -8px }
-.findings > li { border-radius: 8px }
+.findings > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 8px }
+.findings > li > div { grid-column: 1/-1 }
+.findings > li > .btn { margin-inline: 4px 8px }
+.findings > li > .status { margin-inline: 4px 8px }
 .findings > li + li { margin-top: 2px }
-.findings li > button { display: block; width: 100%; padding: 8px; border-radius: 8px }
-.findings li > button:hover { background: var(--hover) }
-.findings button > span { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.findings li > button:first-child { display: block; width: 100%; padding: 8px; border-radius: 8px }
+.findings li > button:first-child:hover { background: var(--hover) }
+.findings li > button:first-child > span { display: flex; align-items: center; justify-content: space-between; gap: 8px }
 .findings strong { font-weight: 600; overflow-wrap: anywhere }
-.findings button > small { display: block; color: var(--soft); overflow-wrap: anywhere }
+.findings li > button:first-child > small { display: block; color: var(--soft); overflow-wrap: anywhere }
 .findings .on { background: var(--sunken) }
 .findings li > div { padding: 0 8px 12px; display: grid; gap: 8px; justify-items: start }
 .findings li > div > * { width: 100% }
@@ -941,8 +954,14 @@ button.work-twin:hover { border-color: var(--edge) }
   .work-twin { width: 64px; height: 48px }
   .work-twin img { height: 46px; padding: 2px }
   .work-state > div { min-height: 48px }
-  .work-diffs li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 12px }
-  .work-diffs li > :first-child { grid-column: 1/-1 }
+  .work-diffs li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 78px; gap: 2px 12px }
+  .work-diffs li:not(.head) > :first-child { grid-column: 1/3 }
+  .work-diffs li:not(.head) > div { grid-area: 1/3 }
+  .work-diffs li:not(.head) > :nth-child(3) { grid-column: 2/-1 }
+  .work-diffs .head > :first-child, .work-diffs .head > :last-child { display: none }
+  .work-now { flex-wrap: wrap }
+  .work-now > div:not(.actions) { flex-basis: calc(100% - 40px) }
+  .work-now > .actions { margin-inline-start: 28px }
   .look { border: 0; border-bottom: 1px solid var(--line) }
   .outcome dl { padding: 16px }
   .stack-3 .row { grid-template-columns: 96px minmax(0, 1fr) }

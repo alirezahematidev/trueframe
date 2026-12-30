@@ -275,7 +275,7 @@ export function classify(input: ClassifyInput): Classification {
       // Strokes are often built with a shadow or outline, which cannot be told apart here.
       const viaShadow = wantB.some(Boolean) && !gotB.some(Boolean) && (s['box-shadow'] !== 'none' || (s['outline-style'] !== 'none' && px(s['outline-width']) !== 0));
       if (viaShadow) notes.push(`${node.id} has a stroke, and its element a box-shadow or outline instead of a border; judged by pixels only.`);
-      else if (!isPicture && !check('styling', wantB.every((b, i) => Math.abs(b - gotB[i]!) <= 0.25))) {
+      else if (!isPicture && !check('styling', wantB.every((b, i) => sameBorder(b, gotB[i]!)))) {
         add({ ...base, category: 'border', property: 'border-width', expected: wantB, actual: gotB, difference: `up to ${round(Math.max(...wantB.map((b, i) => Math.abs(b - gotB[i]!))))}px`,
           region: want, suggestion: wantB.some(Boolean) ? `Set border-width: ${wantB.map((b) => `${b}px`).join(' ')} (${stroke?.hex ?? stroke?.kind})` : 'Remove the border' });
       } else if (!isPicture && stroke?.hex && wantB[0] && gotB[0]) {
@@ -414,6 +414,9 @@ function textBlock(ink: Rect, lines: number, want: Rect, t: NonNullable<DesignNo
 }
 
 /** Utility classes leave empty shadows such as `0 0 #0000` behind. */
+/** The browser draws borders in whole pixels, rounded down. Of a pretended phone these are CSS px, where a real one has two or three to each: 1.5px is read as 1px here. */
+export const sameBorder = (want: number, got: number): boolean => Math.abs(want - got) <= 0.25 || (want > 1 && got === Math.floor(want));
+
 export function visibleShadows(css: string): number {
   if (css === 'none') return 0;
   return css.split(/,(?![^(]*\))/).filter((x) => {

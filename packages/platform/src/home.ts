@@ -49,8 +49,8 @@ export function findRoot(from: string, env: NodeJS.ProcessEnv, adopt = false): s
   return up.find((d) => existsSync(join(d, CONFIG_FILE)) || data(d)) ?? up.find(uses) ?? below() ?? (adopt ? up.find((d) => existsSync(join(d, 'package.json'))) : undefined) ?? null;
 }
 
-/** Where an agent works. Claude Code names the project; others start their servers in it. */
-export const projectDir = (env: NodeJS.ProcessEnv): string => env['CLAUDE_PROJECT_DIR'] || process.cwd();
+/** Where an agent works. An agent that the dashboard started works for the app that is open there. Claude Code names the project; others start their servers in it. */
+export const projectDir = (env: NodeJS.ProcessEnv): string => env['PIXELFORGE_APP'] || env['CLAUDE_PROJECT_DIR'] || process.cwd();
 /** Where data of an app goes, without creating anything. */
 export const dataDirOf = (env: NodeJS.ProcessEnv, root: string | null): string => (env['PIXELFORGE_DATA'] ? resolve(env['PIXELFORGE_DATA']) : root ? join(root, DATA_FOLDER) : homeOf(env));
 

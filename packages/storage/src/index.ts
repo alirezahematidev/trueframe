@@ -31,6 +31,14 @@ export interface RunEvent { seq: number; runId: string | null; at: string; stage
 export interface Approval {
   id: string; runId: string; status: 'pending' | 'approved' | 'rejected' | 'applied'; title: string; detail: Record<string, unknown>; createdAt: string; decidedAt: string | null; decidedBy: string | null;
 }
+/** `queued`: waits for another one. `done`: the agent ended by itself, which does not say that everything is right. */
+export type FixStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+/** Differences that a person gave to an agent to correct. */
+export interface Fix {
+  id: string; /** What they were found in: `run:<id>` or `report:<artifact id>`. */ source: string; status: FixStatus; input: Record<string, unknown>; state: Record<string, unknown>;
+  /** The process that started the agent. */
+  owner: number; /** The workflow of the agent. */ runId: string | null; error: string | null; createdAt: string; startedAt: string | null; updatedAt: string;
+}
 export interface OpenedDesign { id: string; fileKey: string; nodeId: string | null; version: string | null; name: string; openedAt: string }
 /** What a deletion took away. Files that something else still uses stay, and are not counted. */
 export interface Deleted { records: number; files: number; freedBytes: number }
@@ -38,7 +46,7 @@ export interface Deleted { records: number; files: number; freedBytes: number }
 /** What of the records changed, for those who show them. `stored`: any artifact. */
 export type Topic = 'designs' | 'runs' | 'reports' | 'snapshots' | 'stored' | 'baselines' | 'links' | 'sessions' | 'projects';
 const TOPICS: Record<Topic, string[]> = {
-  designs: ['designs'], runs: ['runs', 'approvals'], reports: [], snapshots: [], stored: ['artifacts'], baselines: ['baselines'], links: ['mappings'], sessions: ['sessions', 'iterations'], projects: ['projects'],
+  designs: ['designs'], runs: ['runs', 'approvals', 'fixes'], reports: [], snapshots: [], stored: ['artifacts'], baselines: ['baselines'], links: ['mappings'], sessions: ['sessions', 'iterations'], projects: ['projects'],
 };
 /** The database counts by itself, so changes made by other processes count too. */
 const MARKS = `CREATE TABLE IF NOT EXISTS marks (topic TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -91,6 +99,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, at TEXT NOT NULL, stage TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_run ON events (run_id, seq);
       CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT);
+      CREATE TABLE IF NOT EXISTS fixes (id TEXT PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL, owner INTEGER NOT NULL, run_id TEXT, error TEXT, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS fixes_source ON fixes (source, created_at);
       CREATE TABLE IF NOT EXISTS designs (id TEXT PRIMARY KEY, file_key TEXT NOT NULL, node_id TEXT, version TEXT, name TEXT NOT NULL, opened_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (root TEXT PRIMARY KEY, name TEXT, framework TEXT, seen_at TEXT NOT NULL);
       ${MARKS}
@@ -176,7 +186,9 @@ export class Store {
     const { sessionId } = this.getRun(id);
     return this.#delete(() => {
       this.#run('UPDATE artifacts SET session_id = NULL WHERE session_id = ? AND id IN (SELECT artifact_id FROM baselines)', sessionId);
+      this.#run('UPDATE fixes SET run_id = NULL WHERE run_id = ?', id);
       return [
+        ...this.#all("DELETE FROM fixes WHERE source = ? OR source IN (SELECT 'report:' || id FROM artifacts WHERE session_id = ?) RETURNING id", `run:${id}`, sessionId),
         ...this.#all('DELETE FROM artifacts WHERE session_id = ? RETURNING sha256, mime', sessionId),
         ...this.#all('DELETE FROM iterations WHERE session_id = ? RETURNING number', sessionId), ...this.#all('DELETE FROM events WHERE run_id = ? RETURNING seq', id),
         ...this.#all('DELETE FROM approvals WHERE run_id = ? RETURNING id', id), ...this.#all('DELETE FROM runs WHERE id = ? RETURNING id', id), ...this.#all('DELETE FROM sessions WHERE id = ? RETURNING id', sessionId),
@@ -187,6 +199,7 @@ export class Store {
   deleteArtifacts(ids: string[]): Deleted {
     return this.#delete(() => ids.flatMap((id) => [
       ...this.#all('DELETE FROM iterations WHERE report_artifact = ? RETURNING number', id),
+      ...this.#all('DELETE FROM fixes WHERE source = ? RETURNING id', `report:${id}`),
       ...this.#all('DELETE FROM artifacts WHERE id = ? AND id NOT IN (SELECT artifact_id FROM baselines) RETURNING sha256, mime', id),
     ]));
   }
@@ -371,6 +384,42 @@ export class Store {
   }
   /** Read by whichever process executes the run. */
   requestCancel(id: string): void { this.getRun(id); this.#run('UPDATE runs SET cancel_requested = 1 WHERE id = ?', id); }
+
+  // ---- fixes ----
+  #fix(r: Row): Fix {
+    return {
+      id: String(r['id']), source: String(r['source']), status: r['status'] as FixStatus, input: JSON.parse(String(r['input'])), state: JSON.parse(String(r['state'])), owner: Number(r['owner']),
+      runId: r['run_id'] as string | null, error: r['error'] as string | null, createdAt: String(r['created_at']), startedAt: r['started_at'] as string | null, updatedAt: String(r['updated_at']),
+    };
+  }
+  createFix(source: string, input: Record<string, unknown>, owner: number): Fix {
+    const id = `fix_${randomUUID()}`;
+    const now = new Date().toISOString();
+    this.#run("INSERT INTO fixes VALUES (?, ?, 'queued', ?, '{}', ?, NULL, NULL, ?, NULL, ?)", id, source, JSON.stringify(input), owner, now, now);
+    return this.getFix(id);
+  }
+  getFix(id: string): Fix {
+    const r = this.#get('SELECT * FROM fixes WHERE id = ?', id);
+    if (!r) throw new PixelForgeError('fix_not_found', `No fix ${id}`);
+    return this.#fix(r);
+  }
+  /** The newest first. */
+  listFixes(o: { source?: string; open?: boolean; runId?: string } = {}): Fix[] {
+    const where = [o.source !== undefined && 'source = ?', o.runId !== undefined && 'run_id = ?', o.open && "status IN ('queued', 'running')"].filter(Boolean);
+    return this.#all(`SELECT * FROM fixes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC LIMIT 200`, ...[o.source, o.runId].filter((x): x is string => x !== undefined)).map((r) => this.#fix(r));
+  }
+  /** Begins one that waits. One at a time: two agents would change the same files. Whoever asks second gets `false`. */
+  claimFix(id: string): boolean {
+    const now = new Date().toISOString();
+    return this.#run("UPDATE fixes SET status = 'running', started_at = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND NOT EXISTS (SELECT 1 FROM fixes WHERE status = 'running')", now, now, id).changes === 1;
+  }
+  /** With `from`, only while it is in one of these. Says whether it was changed. */
+  updateFix(id: string, u: { status?: FixStatus; input?: Record<string, unknown>; state?: Record<string, unknown>; runId?: string; error?: string | null }, from?: FixStatus[]): boolean {
+    const f = this.getFix(id);
+    const only = from ?? [f.status];
+    return this.#run(`UPDATE fixes SET status = ?, input = ?, state = ?, run_id = ?, error = ?, updated_at = ? WHERE id = ? AND status IN (${only.map(() => '?').join(',')})`,
+      u.status ?? f.status, JSON.stringify(u.input ?? f.input), JSON.stringify(u.state ?? f.state), u.runId ?? f.runId, u.error === undefined ? f.error : u.error, new Date().toISOString(), id, ...only).changes === 1;
+  }
 
   addEvent(e: { runId?: string | undefined; stage: string; kind: string; message: string; data?: Record<string, unknown> }): number {
     return Number(this.#run('INSERT INTO events (run_id, at, stage, kind, message, data) VALUES (?, ?, ?, ?, ?, ?)', e.runId ?? null, new Date().toISOString(), e.stage, e.kind, e.message, JSON.stringify(e.data ?? {})).lastInsertRowid);

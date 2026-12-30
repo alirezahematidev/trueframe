@@ -1,4 +1,4 @@
-import type { describeRun } from '@pixelforge/agent-workflows';
+import type { describeRun, FixView } from '@pixelforge/agent-workflows';
 import type { Finding } from '@pixelforge/visual-testing';
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -19,6 +19,7 @@ import {
   TextArea,
   TextField,
 } from '../controls.tsx';
+import { FixAll, FixOne, FixState, leftOf, type Fixes } from '../fix.tsx';
 import { FrameChoice, framesIn, type Choice } from '../frames.tsx';
 import { Icon } from '../icons.tsx';
 import { ask, toast } from '../overlay.tsx';
@@ -44,7 +45,13 @@ import { RunTable } from './overview.tsx';
 import { PartsRun } from './parts-run.tsx';
 import type { State } from './settings.tsx';
 
-export type Run = ReturnType<typeof describeRun> & { events: RunEvent[]; pictures: Pictures | null };
+export type Run = ReturnType<typeof describeRun> &
+  Fixes & {
+    events: RunEvent[];
+    pictures: Pictures | null;
+    /** Set where an agent was started for this. */
+    fixOf: (FixView & { source: string }) | null;
+  };
 
 export function RunsPage({ route }: { route: Route }) {
   if (route.id === 'new') return <NewRun key={route.query.toString()} query={route.query} />;
@@ -99,10 +106,24 @@ const WORST = ['high', 'medium', 'low'];
 const rank = (severity: string) => WORST.indexOf(severity);
 /** What is left, by the element it is about, the worst first. Differences with the same cause share its explanation. */
 function byElement(unfixed: Run['unfixed']) {
-  const all = new Map<string, { id: string; name: string; severity: string; reasons: Map<string, string[]> }>();
+  interface Left {
+    id: string;
+    name: string;
+    severity: string;
+    keys: string[];
+    reasons: Map<string, string[]>;
+  }
+  const all = new Map<string, Left>();
   for (const u of unfixed) {
     const id = u.nodeId ?? '';
-    const e = all.get(id) ?? { id, name: u.name || 'The page', severity: u.severity, reasons: new Map() };
+    const e: Left = all.get(id) ?? {
+      id,
+      name: u.name || 'The page',
+      severity: u.severity,
+      keys: [],
+      reasons: new Map(),
+    };
+    e.keys.push(u.key);
     if (rank(u.severity) < rank(e.severity)) e.severity = u.severity;
     e.reasons.set(u.reason, [...new Set([...(e.reasons.get(u.reason) ?? []), u.suggestion])]);
     all.set(id, e);
@@ -135,7 +156,7 @@ const DEVICES = [
 ] as const;
 const IMAGES = [
   { value: '', label: 'By default' },
-  { value: 'placeholder', label: 'May differ from the design' },
+  { value: 'placeholder', label: 'Covered in gray' },
   { value: 'exact', label: 'Must be the design’s' },
 ] as const;
 
@@ -357,9 +378,9 @@ function NewRun({ query }: { query: URLSearchParams }) {
                 <Select
                   label="Pictures on the page"
                   hint={
-                    v.images === 'exact' || (!v.images && v.mode === 'generate')
+                    (v.images || settings.data?.settings.images) === 'exact'
                       ? 'Every picture is compared with the design’s, pixel by pixel.'
-                      : 'Where the page shows another picture, its place, size and shape are judged, not what it shows.'
+                      : 'Pictures are covered with the same gray in both. Their place, size and shape are judged, not what they show.'
                   }
                   options={IMAGES}
                   value={v.images}
@@ -587,6 +608,7 @@ function RunView({ id }: { id: string }) {
         </div>
       )}
       <Steps stage={r.stage} status={r.status} live={live} />
+      <FixState of={r.fixes} />
       {pending.length > 0 && (
         <Card
           title={
@@ -759,13 +781,43 @@ function RunView({ id }: { id: string }) {
             )}
           </Card>
           {r.unfixed.length > 0 && (
-            <Card title="Left to fix">
+            <Card
+              title="Left to fix"
+              actions={
+                r.reportId &&
+                !live && (
+                  <FixAll
+                    primary
+                    of={r}
+                    {...leftOf(
+                      r,
+                      r.reportId,
+                      r.updatedAt,
+                      r.unfixed,
+                      (u) => u.key,
+                      (u) => (i) => (i.about ?? '') === (u.nodeId ?? ''),
+                    )}
+                  />
+                )
+              }
+            >
               <ul className="left">
                 {byElement(r.unfixed).map((e) => (
                   <li key={e.id}>
                     <div>
                       <b dir="auto">{e.name}</b>
-                      <Status value={e.severity} />
+                      <span className="actions">
+                        <Status value={e.severity} />
+                        {r.reportId && !live && (
+                          <FixOne
+                            of={r}
+                            about={{ report: r.reportId, ids: e.keys }}
+                            at={r.updatedAt}
+                            which={(i) => (i.about ?? '') === e.id}
+                            name={e.name}
+                          />
+                        )}
+                      </span>
                     </div>
                     {[...e.reasons].map(([reason, wanted]) => (
                       <Fragment key={reason}>

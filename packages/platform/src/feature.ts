@@ -4,7 +4,7 @@ import type { Design, DesignSource, ProviderName } from '@pixelforge/design-sour
 import { figmaKey, findComponents, locate, readHistory, type Clue, type LocateInput, type ProjectFiles, type ProjectProfile } from '@pixelforge/project-analyzer';
 import { PixelForgeError, type DesignNode, type Device } from '@pixelforge/shared-types';
 import type { Artifact, Store } from '@pixelforge/storage';
-import type { VisualTester } from '@pixelforge/visual-testing';
+import { IMAGE_RULES, type VisualTester } from '@pixelforge/visual-testing';
 import { z } from 'zod';
 import type { Config } from './config.ts';
 import type { ToolResult } from './tools.ts';
@@ -148,6 +148,7 @@ export function featureTools(k: Kit): void {
     device: device.describe('What to open the page as. Default: by the size of the design'), width: z.number().int().min(200).max(4000).optional().describe('Window width in CSS px'), height: z.number().int().min(200).max(4000).optional(),
     parts: z.record(z.string(), z.string().max(500)).optional().describe('Where a pair is wrong, with one state: node ID to a CSS selector inside the component'),
     texts: z.enum(['sample', 'exact']).default('sample').describe('"exact": the words must be those of the design too'),
+    images: z.enum(IMAGE_RULES).optional().describe('"placeholder": what pictures show is not compared, and they are covered with the same gray in both. "exact": they are left as they are, for you to look at. Default: the setting'),
     limit: z.number().int().min(1).max(12).default(6).describe('How many states are compared at most'),
     waitForSelector: z.string().max(500).optional(), colorScheme: z.enum(['light', 'dark']).optional(), pictures: z.boolean().default(true),
   }, async (a) => {
@@ -160,7 +161,7 @@ export function featureTools(k: Kit): void {
     const { brief } = await describe(g, id);
     const r = await checkLink(tester, {
       designId: d.id, brief, url: a.url, about: a.about, component: a.component, selector: a.selector, nth: a.nth, parts: a.parts, exactTexts: a.texts === 'exact', limit: a.limit,
-      device: a.device, width: a.width, height: a.height, click: a.click, waitForSelector: a.waitForSelector,
+      images: a.images ?? config.settings.images, device: a.device, width: a.width, height: a.height, click: a.click, waitForSelector: a.waitForSelector,
       browser: { browser: config.settings.browser.name, colorScheme: a.colorScheme ?? config.settings.browser.colorScheme, allowedHosts: config.allowedHosts },
     });
     const shown = (c: StateCheck) => [{ type: 'text' as const, text: `${r.states.length > 1 ? `"${c.label}" in ` : ''}the design:` }, ...k.image(c.reference), { type: 'text' as const, text: 'On the page:' }, ...k.image(c.actual)];
@@ -170,11 +171,13 @@ export function featureTools(k: Kit): void {
     if (r.states.length === 1) {
       const c = r.checks[0];
       if (!c) throw new PixelForgeError('component_not_on_page', `${r.missing[0]?.why ?? 'Nothing on this page looks like it'}: "${brief.name}"`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
-      return k.reply({ ...answerOf(c.report), ...said, window: r.window, ...links(c) }, a.pictures ? shown(c) : []);
+      const { onlyOnPage, ...v } = answerOf(c.report) as { onlyOnPage: unknown[] } & Record<string, unknown>;
+      return k.reply({ ...v, onlyOnPage: onlyOnPage.slice(0, 40), ...said, window: r.window, ...links(c) }, a.pictures ? shown(c) : []);
     }
+    const most = Math.max(12, Math.floor(72 / Math.max(1, r.checks.length)));
     const states = r.checks.map((c) => {
       const { pairs: _, notCompared: _n, differences, unsure, onlyOnPage, ...v } = answerOf(c.report) as { pairs: unknown; notCompared: unknown; differences: unknown[]; unsure: unknown[]; onlyOnPage: unknown[]; result: 'differs' | 'look' | 'matches' } & Record<string, unknown>;
-      return { nodeId: c.nodeId, label: c.label, ...v, differences: differences.slice(0, 12), moreDifferences: Math.max(0, differences.length - 12), unsure: unsure.slice(0, 6), onlyOnPage: onlyOnPage.slice(0, 10), ...links(c) };
+      return { nodeId: c.nodeId, label: c.label, ...v, differences: differences.slice(0, most), moreDifferences: Math.max(0, differences.length - most), unsure: unsure.slice(0, 6), onlyOnPage: onlyOnPage.slice(0, 10), ...links(c) };
     });
     if (!states.length) throw new PixelForgeError('component_not_on_page', `Nothing on this page looks like what "${brief.name}" shows`, 'It may need another address, a click first, or another device. Or say which component it is, by its name in the code or a selector.');
     const count = (x: string) => states.filter((s) => s.result === x).length;
@@ -191,6 +194,7 @@ export function featureTools(k: Kit): void {
       notCompared: ['the words, unless texts is "exact"', 'what pictures and icons show', 'effects such as blur, and gradients beyond there being one', 'what happens on hover, press or scroll'],
       next: [
         ...(r.missing.length ? ['Each state in leftOut says why it was not compared. One that the page does not show needs another address, other data, or a preview parameter of the code: that it is missing here says nothing about the code.'] : []),
+        ...(states.some((s) => s.moreDifferences) ? ['Not every difference is listed here: moreDifferences says how many are missing. Call again with the nodeId of that state for all of them.'] : []),
         'For every pair of one state, and to correct a pair, call again with its nodeId.',
       ],
     }, a.pictures ? sent.flatMap(shown) : []);

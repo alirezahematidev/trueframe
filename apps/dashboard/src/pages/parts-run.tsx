@@ -3,6 +3,7 @@ import { useState, type SyntheticEvent } from 'react';
 
 import { artifactUrl, go, href, tool, useAction, type ApiError } from '../api.ts';
 import { Button, LinkButton, Named } from '../controls.tsx';
+import { FixAll, FixState, leftIn, type Fixes } from '../fix.tsx';
 import { Icon } from '../icons.tsx';
 import { Dialog } from '../overlay.tsx';
 import { useProject } from '../overview-data.ts';
@@ -53,6 +54,7 @@ export function PartsRun({
   const design = r.designId ?? String(r.input['design'] ?? '');
   const said = typeof r.input['about'] === 'string' ? r.input['about'].trim() : '';
   const checks = p.checks.toSorted((a, b) => ORDER.indexOf(a.result) - ORDER.indexOf(b.result));
+  const now = shown && (p.checks.find((c) => c.nodeId === shown.nodeId) ?? shown);
   const n = (result: AgentCheck['result']) => p.checks.filter((c) => c.result === result).length;
   const failed = r.events.findLast((e) => e.kind === 'error')?.data['hint'];
   const hint = typeof failed === 'string' ? failed : null;
@@ -116,6 +118,7 @@ export function PartsRun({
         </div>
       )}
       <Steps stage={r.stage} status={r.status} live={live} of={['understand', 'validate', 'report']} />
+      <FixState of={r.fixes} />
       {p.checks.length > 0 && (
         <Notice tone={n('differs') || n('look') ? 'warn' : 'good'}>
           <strong>
@@ -195,10 +198,14 @@ export function PartsRun({
             </div>
           </section>
           {checks.length > 0 && (
-            <Card flush title={checks.length > 1 ? 'States on the page' : 'Comparison'}>
+            <Card
+              flush
+              title={checks.length > 1 ? 'States on the page' : 'Comparison'}
+              actions={<FixAll primary of={r} {...leftIn(r, r.runId, checks)} />}
+            >
               <ul className="found-list">
                 {checks.map((c) => (
-                  <Part key={c.nodeId} c={c} onShow={() => show(c)} />
+                  <Part key={c.nodeId} c={c} run={r.runId} fixes={r} onShow={() => show(c)} />
                 ))}
               </ul>
               {p.by === 'looks' && (
@@ -231,15 +238,15 @@ export function PartsRun({
         )}
       </div>
       <Log events={r.events} live={live} />
-      {shown && (
-        <Dialog wide className="pictures" title={shown.label} onClose={() => show(null)}>
-          <Pair of={shown.pictures} name={shown.label} />
-          {shown.element && (
+      {now && (
+        <Dialog wide className="pictures" title={now.label} onClose={() => show(null)}>
+          <Pair of={now.pictures} name={now.label} />
+          {now.element && (
             <p className="soft found-with">
-              Compared with <code>{shown.element}</code>
+              Compared with <code>{now.element}</code>
             </p>
           )}
-          {shown.open.length > 0 && <Differences c={shown} all />}
+          <Differences c={now} run={r.runId} fixes={r} all />
         </Dialog>
       )}
     </Page>
@@ -247,7 +254,7 @@ export function PartsRun({
 }
 
 /** One state of the design beside the element that shows it. */
-function Part({ c, onShow }: { c: AgentCheck; onShow: () => void }) {
+function Part({ c, run, fixes, onShow }: { c: AgentCheck; run: string; fixes: Fixes; onShow: () => void }) {
   const open = c.open.length + c.more;
   return (
     <li className="found">
@@ -287,7 +294,7 @@ function Part({ c, onShow }: { c: AgentCheck; onShow: () => void }) {
           </span>
         </button>
       )}
-      {c.open.length > 0 && <Differences c={c} />}
+      <Differences c={c} run={run} fixes={fixes} />
     </li>
   );
 }

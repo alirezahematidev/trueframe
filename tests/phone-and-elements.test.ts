@@ -48,6 +48,10 @@ describe.concurrent('what only looks like a difference', () => {
   test('shadows that paint nothing', async () => {
     const r = await h.check({ tagged: true, css: `${MASK} .pic { box-shadow: 0 0 #0000, 0 0 0 0 rgba(0, 0, 0, 0) }` });
     expect(brief(r.findings)).toEqual([]);
+    // Tailwind writes its colours like this.
+    const of = async (a: number) => brief((await h.check({ tagged: true, css: `${MASK} .pic { box-shadow: 0 0 #0000, 0 6px 20px oklab(0 0 0 / ${a}) }` })).findings);
+    expect(await of(0)).toEqual([]);
+    expect(await of(0.1)).toContainEqual(expect.stringContaining('shadow box-shadow'));
   });
   test('the colour behind a mask is the colour of the shape', async () => {
     const r = await h.check({ tagged: true, css: MASK });

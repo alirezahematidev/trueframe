@@ -10,7 +10,7 @@ try {
   const server = createServer(platform);
   // The front holds the connection, and stays when this process is replaced.
   const id = process.env['PIXELFORGE_AGENT'];
-  platform.work.connect({ id: id ?? randomUUID(), owner: id ? process.ppid : process.pid, client: () => server.server.getClientVersion()?.name.slice(0, 80) ?? null });
+  platform.work.connect({ id: id ?? randomUUID(), owner: id ? process.ppid : process.pid, client: () => server.server.getClientVersion()?.name.slice(0, 80) ?? null, fix: process.env['PIXELFORGE_FIX'] });
   let closing = false;
   const stop = () => {
     if (closing) return;

@@ -52,6 +52,7 @@ import {
   Type,
   Undo2,
   Workflow,
+  Wrench,
   X,
 } from 'lucide-react';
 
@@ -112,6 +113,7 @@ const ICONS = {
   note: StickyNote,
   device: Smartphone,
   globe: Globe,
+  fix: Wrench,
 } as const;
 export type IconName = keyof typeof ICONS;
 export const Icon = ({ name, size = 16 }: { name: IconName; size?: number }) => {

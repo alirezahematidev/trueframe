@@ -17,7 +17,7 @@ Every setting is optional. Your editor explains them if the file names its
 | `allowedHosts` | Hosts whose pages may be captured, besides this machine | none |
 | `browser.name`, `browser.colorScheme` | `chromium`, `firefox` or `webkit`; `light` or `dark` | `chromium`, `light` |
 | `criteria` | What a page must reach, see [the verdict](visual-testing.md#verdict) | see there |
-| `images` | `placeholder`: a page may show other pictures than the design. `exact`: it must show the same. | `placeholder` |
+| `images` | `placeholder`: pictures are [covered with the same gray](visual-testing.md#pictures) in the design and on the page. `exact`: the page must show the design's. | `placeholder` |
 | `deviceParts` | `leave-out`: what only shows a design on a device is not built, such as a phone around the screen and its status bar. `build`: it is. See [what only shows the device](visual-testing.md#what-only-shows-the-device). | `leave-out` |
 | `maxIterations` | Corrections per workflow | 12 |
 | `figmaPlan` | `starter`, `professional`, `organization` or `enterprise`. Decides how many requests a minute Figma gets. | `starter` |
@@ -96,6 +96,24 @@ last, if it lies in that folder.
 
 This reaches agents whose PixelForge is running. A server that Claude Code has already given
 up on can only be started from there: type `/mcp` and choose Reconnect.
+
+### Letting an agent fix differences
+
+Every difference in the dashboard has a **Fix** button, and every list of them a **Fix all**.
+They start Claude Code on this machine, with your own account, and give it what was measured. It
+changes the code, measures again the same way, and what became of each difference is taken from
+that measurement, not from what it says. Its work is a workflow of its own that you can watch
+and stop.
+
+- It can read and edit files of the project and use the tools of PixelForge. It cannot run
+  commands, and it commits nothing. The first time, the dashboard asks you.
+- One fix runs at a time in a project. What you press meanwhile waits, and goes together.
+- The page has to answer, since nothing can be measured otherwise.
+- Differences that are not certain are listed apart. **Fix all** leaves them out.
+- Without Claude Code you get the request as text, for any agent that has PixelForge connected.
+
+Claude Code is looked for in `PATH` and where its installers put it. `PIXELFORGE_CLAUDE` names
+another file by its full path, or turns this off with `off`.
 
 ### Watching an agent
 

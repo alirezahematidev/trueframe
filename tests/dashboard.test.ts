@@ -11,6 +11,7 @@ import { frame, HOSTILE, on, PROTOTYPE_URL, prototypeNodes, to } from '../fixtur
 import { serveFolder } from '../packages/agent-workflows/src/index.ts';
 import { BrowserRunner } from '../packages/browser-runner/src/index.ts';
 import { AgentSeat, createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
+import { agentIn } from './support/agent.ts';
 import { draw } from './support/draw.ts';
 import { visualHarness } from './support/harness.ts';
 import { LINK, market } from './support/market.ts';
@@ -383,7 +384,12 @@ test('a comparison says what it did not judge', async ({ expect, onTestFinished 
   await w.goto(own.loginUrl);
   await w.getByRole('heading', { name: 'Overview' }).waitFor();
   await w.goto(`${own.url}/#/compare/${report!.id}`);
-  await w.getByText(/One picture is not the design’s, 3\d\.\d% of the frame/).waitFor();
+  await w.getByText(/One picture is covered with the same gray in both, 3\d\.\d% of the frame/).waitFor();
+  // What was covered can still be seen.
+  const shown = () => w.locator('.stage img').evaluateAll((l) => l.map((i) => (i as HTMLImageElement).src).join());
+  const covered = await shown();
+  await w.getByRole('button', { name: 'Show what was covered' }).click();
+  await expect.poll(shown).not.toBe(covered);
   expect(await w.locator('.shown li').innerText()).toMatch(/Picture\s*Other picture/i);
   // Nothing sticks out of the panel.
   expect(await w.locator('.shown li').evaluate((e) => [...e.children].every((c) => c.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1 && c.scrollWidth <= c.clientWidth + 1))).toBe(true);
@@ -648,6 +654,84 @@ test('what an agent does with a design is watched while it does it', async ({ ex
   expect(wrong).toEqual([]);
 }, 60_000);
 
+test('every difference is listed, and an agent can be sent to correct one or all of them', async ({ expect, onTestFinished }) => {
+  const m = await market();
+  const TILE = 'src/features/search/tile/ListingTile.tsx';
+  const agent = agentIn(m.dir, TILE);
+  const mine = createPlatform(loadConfig(m.env, m.shop, { root: m.shop }));
+  const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const w = await context.newPage();
+  // Read when an agent is started. Nothing else in this file starts one.
+  const env = { ...m.env, PIXELFORGE_CLAUDE: agent.program };
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  onTestFinished(async () => { await context.close(); await own.close(); await mine.close(); await m.close(); for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  w.setDefaultTimeout(15_000);
+  const wrong: string[] = [];
+  w.on('pageerror', (e) => wrong.push(String(e)));
+  w.on('console', (x) => { if (x.type() === 'error') wrong.push(x.text()); });
+  const fits = async () => { for (const width of [1280, 390]) { await w.setViewportSize({ width, height: 900 }); const over = await w.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (over) wrong.push(`${over} px too wide at ${width}`); } await w.setViewportSize({ width: 1280, height: 900 }); };
+  const css = 'b { font-weight: 400; } .badge { background: #2563EB; border-radius: 0; } .tile { padding-bottom: 4px; } p { color: #000; } .row { margin-top: 20px; } s { text-decoration: none; }';
+  m.pages['/search'] = { wrapped: true, css };
+  const { id } = mine.workflows.start({ design: LINK, project: m.shop, mode: 'existing', url: `${m.site.url}/search` });
+  await mine.workflows.wait(id, 30_000);
+  Object.assign(process.env, env);
+
+  await w.goto(own.loginUrl);
+  await w.getByRole('heading', { name: 'Overview' }).waitFor();
+  await w.goto(`${own.url}/#/runs/${id}`);
+  const part = w.locator('.found').first();
+  const rows = part.locator('.work-diffs').first().locator('li:not(.head)');
+  await part.waitFor();
+  expect(await rows.count()).toBe(3);
+  await part.getByRole('button', { name: /^Show all \d+$/ }).click();
+  const all = Number((await part.locator('header .status').textContent())!.match(/\d+/)![0]);
+  expect(all).toBeGreaterThan(4);
+  expect(await rows.count()).toBe(all);
+  expect(await rows.getByRole('button', { name: /^Fix / }).count()).toBe(all);
+  await fits();
+
+  // One. The first time it is said what is about to happen, and "no" starts nothing.
+  agent.plan('fix');
+  const badge = rows.filter({ hasText: '#2563EB' });
+  await badge.getByRole('button').click();
+  await w.getByRole('dialog').getByText('It changes files in your project').waitFor();
+  await w.keyboard.press('Escape');
+  expect(mine.fixes.list(`run:${id}`)).toEqual([]);
+  await badge.getByRole('button').click();
+  await w.getByRole('button', { name: 'Start fixing' }).click();
+  await badge.getByText('fixing').waitFor();
+  await w.locator('.fixing').getByText(`Changing ${TILE}`).waitFor();
+  await fits();
+  m.pages['/search'] = { wrapped: true, css: css.replace('background: #2563EB; ', '') };
+  agent.go();
+  await w.getByText('Claude Code is done: the difference is gone').waitFor();
+  await badge.getByText('gone').waitFor();
+  await fits();
+
+  // All, without being asked again. It can be watched, and stopped where it is watched.
+  agent.plan('fix');
+  await w.getByRole('button', { name: /^Fix all \d+$/ }).click();
+  await w.locator('.fixing').getByRole('link', { name: 'Watch' }).click();
+  await w.getByRole('link', { name: 'Where it was found' }).waitFor();
+  await w.locator('.fixing').getByRole('button', { name: 'Stop' }).click();
+  await w.getByText('The fix was stopped').waitFor();
+  await fits();
+  await w.getByRole('link', { name: 'Where it was found' }).click();
+  await part.waitFor();
+  expect(await w.locator('.notice.warn', { hasText: 'The fix was stopped' }).count()).toBe(1);
+
+  // Without an agent on this computer, the request can be taken to any other.
+  process.env['PIXELFORGE_CLAUDE'] = 'off';
+  await w.reload();
+  await w.getByRole('button', { name: /^Fix all \d+$/ }).click();
+  const request = w.getByRole('dialog');
+  await request.getByText('Claude Code was not found').waitFor();
+  expect(await request.locator('pre').textContent()).toContain('visual_check_component');
+  await fits();
+  expect(wrong).toEqual([]);
+}, 90_000);
+
 test('a link, a page and a few words are enough: each state is shown beside the element that was taken for it', async ({ expect, onTestFinished }) => {
   const m = await market();
   const mine = createPlatform(loadConfig(m.env, m.shop, { root: m.shop }));
@@ -683,7 +767,7 @@ test('a link, a page and a few words are enough: each state is shown beside the 
   expect(await w.locator('.notice').first().textContent()).toMatch(/2 of 2 states on the page differ from the design.*1 other state of the design was not compared by itself/);
   expect(await w.locator('.found header strong').allTextContents()).toEqual(['Default', 'Full price']);
   expect(await w.locator('.found header .status').allTextContents()).toEqual(['1 difference', '1 difference']);
-  expect(await w.locator('.found').first().locator('.work-diffs li:not(.head)').allTextContents()).toEqual(['$ 00.00 color#111827#DC2626']);
+  expect(await w.locator('.found').first().locator('.work-diffs li:not(.head)').allTextContents()).toEqual(['$ 00.00 color#111827#DC2626Fix']);
   // Which element it was is said, and shown: the tile, not the cell around it.
   expect(await w.locator('.found').first().locator('p.soft').textContent()).toMatch(/Compared with body > ul > li:nth-of-type\(2\) > a.*\d+ of \d+ checks passed/);
   expect(await w.locator('.found-pair img').count()).toBe(4);

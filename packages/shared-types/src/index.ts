@@ -155,6 +155,8 @@ export interface RegionScore {
 export interface Shape { rect: Rect; radii?: [number, number, number, number]; ellipse?: boolean }
 /** Pixels to leave out: those in all of `within` and in none of `except`. */
 export interface IgnoredArea { within: Shape[]; except?: Shape[] }
+/** Pictures in either image. Both get the same gray, and pixels that are gray in both are not judged. */
+export interface Covers { reference: IgnoredArea[]; actual: IgnoredArea[] }
 export interface MismatchRegion { rect: Rect; pixels: number; meanDeltaE: number; maxDeltaE: number; weight: number }
 export interface ImageReport {
   reference: ImageInfo; actual: ImageInfo; dimensionsMatch: boolean;

@@ -7,7 +7,7 @@ import { nodesResponse } from '../fixtures/product-card/design.ts';
 import { page } from '../fixtures/product-card/page.ts';
 import { BrowserRunner } from '../packages/browser-runner/src/index.ts';
 import { createPlatform, loadConfig, type Platform } from '../packages/platform/src/index.ts';
-import { compareLooks, paint, shapeLikeness, type Look } from '../packages/visual-testing/src/index.ts';
+import { compareLooks, paint, sameBorder, shapeLikeness, type Look } from '../packages/visual-testing/src/index.ts';
 import { writeFiles } from './support/project.ts';
 import { mockApp, mockFigma, serve, tempDir } from './support/servers.ts';
 
@@ -118,6 +118,11 @@ test('Vue and Svelte say which component drew an element, and from which file', 
     // Not collected unless asked for.
     expect((await b.capture({ url: s.url, width: 300, height: 200 })).elements.some((e) => e.components)).toBe(false);
   } finally { await b.close(); await s.close(); }
+});
+
+test('a border that the browser rounded down is the same one', () => {
+  expect([[1.5, 1], [1.5, 1.5], [2.5, 2], [1, 1]].map(([a, b]) => sameBorder(a!, b!))).toEqual([true, true, true, true]);
+  expect([[2, 1], [1.5, 2], [0.5, 0], [1.5, 0]].map(([a, b]) => sameBorder(a!, b!))).toEqual([false, false, false, false]);
 });
 
 test('likeness follows what people notice', () => {

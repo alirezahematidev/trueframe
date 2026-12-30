@@ -39,6 +39,23 @@ test('finished sessions accept nothing more', () => {
   expect(() => store.setSessionStatus(s.id, 'completed')).toThrow('is cancelled');
 });
 
+test('one fix at a time is at work in a project, and none changes after its end', () => {
+  const dir = tempDir();
+  const [a, b] = [new Store(dir.path), new Store(dir.path)];
+  try {
+    const [x, y] = [a.createFix('run:1', { n: 1 }, 1), b.createFix('run:1', { n: 2 }, 2)];
+    expect(a.claimFix(x.id)).toBe(true);
+    expect(b.claimFix(y.id)).toBe(false);
+    expect(b.updateFix(y.id, { input: { n: 3 } }, ['running'])).toBe(false);
+    expect(b.updateFix(y.id, { input: { n: 3 } }, ['queued'])).toBe(true);
+    expect(a.updateFix(x.id, { status: 'done' }, ['running'])).toBe(true);
+    expect(a.updateFix(x.id, { status: 'failed' }, ['running'])).toBe(false);
+    expect(b.claimFix(y.id)).toBe(true);
+    expect(a.listFixes({ source: 'run:1' }).map((f) => [f.id, f.status, f.input])).toEqual([[y.id, 'running', { n: 3 }], [x.id, 'done', { n: 1 }]]);
+    expect(a.listFixes({ open: true }).map((f) => f.id)).toEqual([y.id]);
+  } finally { a.close(); b.close(); dir.remove(); }
+});
+
 test('data outlives the process', () => {
   const s = store.createSession({ goal: 'x' });
   store.cachePut('k', Buffer.from('v'), 'application/json');

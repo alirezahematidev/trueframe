@@ -364,10 +364,10 @@ function Editor({ s, reload, part }: { s: State; reload: () => void; part: strin
                   hint={
                     v.images === 'exact'
                       ? 'Every picture is compared with the design’s, pixel by pixel.'
-                      : 'Designs often hold placeholders. Where a page shows another picture, its place, size and shape are judged, not what it shows. Reports say which ones, and how much of the frame that is.'
+                      : 'Pictures are covered with the same gray in the design and on the page. Their place, size and shape are judged, not what they show. Reports say which ones, and how much of the frame that is.'
                   }
                   options={[
-                    { value: 'placeholder', label: 'May differ from the design' },
+                    { value: 'placeholder', label: 'Covered in gray' },
                     { value: 'exact', label: 'Must be the design’s' },
                   ]}
                   value={v.images}

@@ -21,7 +21,7 @@ export interface ElementInfo {
   lines: number;
   styles: Record<string, string>;
   /** Set when the element shows a picture. Its own size is 0 when the browser does not tell. */
-  picture?: { kind: 'img' | 'video' | 'canvas' | 'svg' | 'background'; width: number; height: number; /** `null`: not known. */ loaded: boolean | null };
+  picture?: { kind: 'img' | 'video' | 'canvas' | 'svg' | 'background'; width: number; height: number; /** `null`: not known. */ loaded: boolean | null; /** A drawing in a file of its own. */ vector?: true; /** Elements without anything see-through that are painted over it. */ over?: number[] };
   /** Components of the project whose outermost element this is, outermost first. Only when asked for, and as far as the framework tells. */
   components?: UsedComponent[];
   /** Fonts the browser really used, most glyphs first. Chromium only. */
@@ -33,7 +33,7 @@ export const STYLE_PROPERTIES = [
   'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'direction',
   'text-decoration-line', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'row-gap', 'column-gap', 'flex-direction',
   'outline-width', 'outline-style', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-color', 'border-top-style',
-  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius', 'object-fit', 'transform', 'mask-image',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius', 'object-fit', 'transform', 'mask-image', 'visibility', 'mix-blend-mode',
 ] as const;
 
 /** Runs in the page. Must not refer to anything outside its own body. */
@@ -56,8 +56,8 @@ export function collectElements({ root, props, limit, components = false }: { ro
   // Recent CSS keeps its own notation in computed values. What is drawn is sRGB, so that is what is reported.
   const brush = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const known = new Map<string, string>();
-  const srgb = (v: string): string => {
-    if (!brush || !/^(oklch|oklab|lch|lab|color|hwb|color-mix)\(/.test(v)) return v;
+  // Also inside of a longer value, such as a shadow or a gradient.
+  const srgb = (value: string): string => !brush ? value : value.replace(/\b(oklch|oklab|lch|lab|color|hwb|color-mix)\((?:[^()]|\([^()]*\))*\)/g, (v) => {
     let out = known.get(v);
     if (out === undefined) {
       brush.clearRect(0, 0, 1, 1);
@@ -68,7 +68,7 @@ export function collectElements({ root, props, limit, components = false }: { ro
       known.set(v, out);
     }
     return out;
-  };
+  });
 
   // Which component drew an element is known to the framework, in development builds with the name it has in the code.
   type Bag = Record<string, unknown> | null | undefined;
@@ -153,7 +153,7 @@ export function collectElements({ root, props, limit, components = false }: { ro
       }
       if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) text = e.value || e.placeholder;
       const inline = text.trim() && [...e.children].some((c) => c.textContent?.trim()) && [...e.querySelectorAll('*')].every((c) => c.localName === 'br' || getComputedStyle(c).display.startsWith('inline'));
-      const picture = e instanceof HTMLImageElement ? { kind: 'img' as const, width: e.naturalWidth, height: e.naturalHeight, /* An SVG may come without a size. */ loaded: e.complete && !e.naturalWidth && /\.svg\b|^data:image\/svg/.test(e.currentSrc) ? null : e.complete && e.naturalWidth > 0 }
+      const picture = e instanceof HTMLImageElement ? { kind: 'img' as const, width: e.naturalWidth, height: e.naturalHeight, /* An SVG may come without a size. */ loaded: e.complete && !e.naturalWidth && /\.svg\b|^data:image\/svg/.test(e.currentSrc) ? null : e.complete && e.naturalWidth > 0, ...(/\.svg\b|^data:image\/svg/.test(e.currentSrc) ? { vector: true as const } : {}) }
         : e instanceof HTMLVideoElement ? { kind: 'video' as const, width: e.videoWidth, height: e.videoHeight, loaded: e.readyState >= 2 || !!e.poster }
         : e instanceof HTMLCanvasElement ? { kind: 'canvas' as const, width: e.width, height: e.height, loaded: true }
         : e.localName === 'svg' ? { kind: 'svg' as const, width: 0, height: 0, loaded: true }
@@ -176,6 +176,31 @@ export function collectElements({ root, props, limit, components = false }: { ro
     if (e.localName !== 'svg') for (const c of e.shadowRoot?.children ?? e.children) visit(c, self);
   };
   visit(start, null);
+  // What hides a part of a picture. The order in the document does not tell, so the browser is asked what it painted on top.
+  const solid = out.filter((o) => o.rect.width > 0 && o.rect.height > 0 && (/^rgb\(/.test(o.styles['background-color'] ?? '') || /^rgba\(.*, 1\)$/.test(o.styles['background-color'] ?? '')) && (o.styles['mix-blend-mode'] ?? 'normal') === 'normal' && !o.picture);
+  const faint = (i: number | null): boolean => { for (let p = i; p !== null; p = out[p]!.parent) if (Number(out[p]!.styles['opacity'] ?? 1) < 1) return true; return false; };
+  const shown = out.filter((o) => o.picture && o.rect.width > 0 && o.rect.height > 0).slice(0, 300);
+  if (shown.length && solid.length) {
+    // Without this, what lets clicks through is not named.
+    const all = new CSSStyleSheet();
+    all.replaceSync('* { pointer-events: auto !important }');
+    const sheets = document.adoptedStyleSheets;
+    document.adoptedStyleSheets = [...sheets, all];
+    try {
+      for (const p of shown) {
+        const over = solid.filter((o) => {
+          const [x0, y0] = [Math.max(o.rect.x, p.rect.x), Math.max(o.rect.y, p.rect.y)];
+          const [x1, y1] = [Math.min(o.rect.x + o.rect.width, p.rect.x + p.rect.width), Math.min(o.rect.y + o.rect.height, p.rect.y + p.rect.height)];
+          if (o === p || x1 - x0 < 1 || y1 - y0 < 1 || elements[o.index]!.contains(elements[p.index]!) || faint(o.index)) return false;
+          const stack = document.elementsFromPoint((x0 + x1) / 2 + origin.x, (y0 + y1) / 2 + origin.y);
+          const [a, b] = [stack.indexOf(elements[o.index]!), stack.indexOf(elements[p.index]!)];
+          // Outside of the window, or in a shadow tree, the browser does not say.
+          return a >= 0 && b >= 0 ? a < b : a < 0 && b < 0 && o.index > p.index;
+        });
+        if (over.length) p.picture!.over = over.map((o) => o.index);
+      }
+    } finally { document.adoptedStyleSheets = sheets; }
+  }
   // Read back over CDP to ask which fonts were used.
   (globalThis as unknown as { __pixelforge: Element[] }).__pixelforge = elements;
   const doc = document.documentElement;

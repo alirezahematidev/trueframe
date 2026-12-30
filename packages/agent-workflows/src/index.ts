@@ -1,4 +1,5 @@
 export * from './agent-work.ts';
+export * from './fix.ts';
 export * from './brief.ts';
 export * from './changes.ts';
 export * from './check.ts';

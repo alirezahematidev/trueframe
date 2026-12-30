@@ -51,6 +51,8 @@ export interface Capture {
   };
   /** Captured area in CSS px, in viewport coordinates. */
   area: Rect;
+  /** Where the elements' coordinates begin in the picture, in CSS px. Pictures begin at a whole pixel, elements anywhere. */
+  offset: { x: number; y: number };
   documentSize: { width: number; height: number };
   /** Two consecutive captures were identical. */
   stable: boolean;
@@ -216,7 +218,7 @@ export class BrowserRunner {
   async capture(o: CaptureOptions): Promise<Capture> {
     const name = o.browser ?? 'chromium';
     return this.#visit(o, false, async ({ page, browser, env, fixedTime, viewport, consoleErrors, failedRequests, warnings }) => {
-      const clip = o.fullPage && !o.rootSelector ? await page.evaluate(() => { const d = document.documentElement; return { x: 0, y: 0, width: Math.max(innerWidth, d.scrollWidth), height: Math.min(6000, Math.max(innerHeight, d.scrollHeight)) }; }) : await this.#area(page, o, viewport);
+      const { offset, ...clip } = o.fullPage && !o.rootSelector ? await page.evaluate(() => { const d = document.documentElement; return { x: 0, y: 0, width: Math.max(innerWidth, d.scrollWidth), height: Math.min(6000, Math.max(innerHeight, d.scrollHeight)), offset: { x: 0, y: 0 } }; }) : await this.#area(page, o, viewport);
       const mask = (o.mask ?? []).map((s) => page.locator(s));
       for (const [i, m] of mask.entries()) {
         const n = await m.count().catch(() => { throw new PixelForgeError('bad_selector', `${o.mask![i]} is not a selector`); });
@@ -227,7 +229,7 @@ export class BrowserRunner {
       const { png, stable } = await this.#still(page, shoot, warnings);
       const { elements, documentSize } = await this.#read(page, name, o.rootSelector ?? null, !!o.components, warnings);
       return {
-        png, elements, area: clip, documentSize, stable, consoleErrors, failedRequests, warnings,
+        png, elements, area: clip, offset, documentSize, stable, consoleErrors, failedRequests, warnings,
         environment: this.#environment(o, page, browser, { ...env, fixedTime, viewport }),
       };
     });
@@ -278,7 +280,7 @@ export class BrowserRunner {
         const own = await this.#read(page, name, at, true, mine);
         const parts = new Map<string, number | null>();
         for (const [k, s] of Object.entries(o.parts ?? {})) parts.set(k, (await this.#indexes(page, s))[0] ?? null);
-        return { root, parts, behind: box.behind, png, stable, elements: own.elements, documentSize: own.documentSize, area: clip, consoleErrors, failedRequests, warnings: mine, environment: this.#environment(o, page, browser, { ...env, fixedTime, viewport }, root.selector) };
+        return { root, parts, behind: box.behind, png, stable, elements: own.elements, documentSize: own.documentSize, area: clip, offset: { x: box.x - x, y: box.y - y }, consoleErrors, failedRequests, warnings: mine, environment: this.#environment(o, page, browser, { ...env, fixedTime, viewport }, root.selector) };
       };
       // A list that still loads can throw away what was picked. Then it is looked for once more.
       for (let again = false; ; again = true) {
@@ -342,14 +344,15 @@ export class BrowserRunner {
     };
   }
 
-  async #area(page: Page, o: CaptureOptions, viewport: { width: number; height: number }): Promise<Rect> {
-    if (!o.rootSelector) return { x: 0, y: 0, ...viewport };
+  async #area(page: Page, o: CaptureOptions, viewport: { width: number; height: number }): Promise<Rect & Pick<Capture, 'offset'>> {
+    if (!o.rootSelector) return { x: 0, y: 0, ...viewport, offset: await page.evaluate(() => ({ x: 0 - scrollX, y: 0 - scrollY })) };
     const loc = page.locator(o.rootSelector).first();
     await loc.scrollIntoViewIfNeeded();
     const b = await loc.boundingBox();
     if (!b) throw new PixelForgeError('selector_not_found', `${o.rootSelector} has no box to capture`);
     // Same rounding for origin and size, so a fractional origin cannot add a row of pixels.
-    return { x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) };
+    const [x, y] = [Math.round(b.x), Math.round(b.y)];
+    return { x, y, width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)), offset: { x: b.x - x, y: b.y - y } };
   }
 
   /** CSS says which fonts were asked for; only the engine knows which were drawn. */

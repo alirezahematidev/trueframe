@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { BrowserRunner, Capture, CaptureOptions, ElementInfo } from '@pixelforge/browser-runner';
 import type { CoreClient } from '@pixelforge/core-client';
 import type { DesignSource, ProviderName } from '@pixelforge/design-source';
-import { PixelForgeError, type Behaviour, type BehaviourCheck, type CompareOptions, type DesignNode, type IgnoredArea, type ImageReport, type Rect, type Region } from '@pixelforge/shared-types';
+import { PixelForgeError, type Behaviour, type BehaviourCheck, type CompareOptions, type Covers, type DesignNode, type IgnoredArea, type ImageReport, type Rect, type Region } from '@pixelforge/shared-types';
 import type { Artifact, Baseline, Store } from '@pixelforge/storage';
 import { classify, type Classification, type Finding, type Tolerances } from './classify.ts';
 import { compareComponent, type ComponentCheck } from './component.ts';
@@ -11,7 +11,7 @@ import { assign, type Found } from './find.ts';
 import { deviceAreas, deviceNotes } from './device.ts';
 import { compareLooks, lookOfNode, shapeLikeness, usesOf, type Likeness, type Use } from './lookalike.ts';
 import { mapNodes, union, type MappedNode, type Mapping } from './mapping.ts';
-import { describePictures, findPictures, insidePlaceholders, pictureAreas, type ImageRule, type PictureReport } from './pictures.ts';
+import { describePictures, elementAreas, findPictures, insidePlaceholders, pictureAreas, picturesIn, toCover, type ImageRule, type PictureReport } from './pictures.ts';
 import { compareIterations, judge, summarize, type Criteria, type IterationSummary, type Progress, type Verdict } from './verdict.ts';
 
 export * from './classify.ts';
@@ -44,7 +44,9 @@ export interface CompareFrameInput {
 /** How a page did when its interactions were tried. There is no single score: what was not tried is no success. */
 export interface InteractionReport { createdAt: string; designId: string; nodeId: string; name: string; url: string; passed: number; failed: number; notImplemented: number; notChecked: number; checks: BehaviourCheck[]; warnings: string[] }
 
-export interface ArtifactIds { reference: string; actual: string; heatmap: string; overlay: string; difference: string }
+/** The two pictures as they were, before what is in their pictures was covered. */
+export interface Originals { reference: string; actual: string }
+export interface ArtifactIds { reference: string; actual: string; /** Set when pictures were covered in `reference` and `actual`. */ originals?: Originals; heatmap: string; overlay: string; difference: string }
 
 export interface FrameReport {
   createdAt: string;
@@ -83,6 +85,8 @@ export interface StatesCheckInput extends Omit<ComponentCheckInput, 'nodeId'> {
   limit?: number | undefined;
   /** Other states of the same design that nobody asked for. An element that shows one of them is not taken for a state that was asked for. */
   rivals?: StatesCheckInput['states'] | undefined;
+  /** What to make of pictures. Default: `placeholder`. */
+  images?: ImageRule | undefined;
   /** Refuse with `page_shows_only_this` where one state is looked for and the page shows nothing but one thing of its size. Such a page can be compared as a whole. */
   unlessAlone?: boolean | undefined;
 }
@@ -100,7 +104,9 @@ export interface ComponentReport extends ComponentCheck {
   /** How its element was chosen. `looks`: nobody named it; it was found by what it is made of. */
   foundBy: 'name' | 'selector' | 'looks';
   nth: number; instances: SeenInstance[]; environment: Capture['environment']; warnings: string[]; consoleErrors: string[]; notes: string[];
-  artifacts: { reference: string; actual: string };
+  artifacts: { reference: string; actual: string; originals?: Originals };
+  /** Pictures that were covered in both. */
+  covered?: number;
 }
 
 /** A project component that looks like something in a design. A suggestion for a person, never a decision. */
@@ -243,16 +249,33 @@ export class VisualTester {
       const reference = await this.#designs.reference(o.designId, w.nodeId, { scale: 2 });
       const check = compareComponent({ nodes: w.nodes, rootId: w.nodeId, elements: shot.elements, given, behind: shot.behind, exactTexts: o.exactTexts ?? false });
       if (w.nodes.some((n) => n.node.warnings.some((x) => x.code === 'partial_source'))) notes.push('The design source reported no styles or text, so those were not compared.');
-      const actual = this.#store.addArtifact({ data: shot.png, mime: 'image/png', kind: 'screenshot', meta: { environment: shot.environment, stable: shot.stable, area: shot.area } });
+      const photo = this.#store.addArtifact({ data: shot.png, mime: 'image/png', kind: 'screenshot', meta: { environment: shot.environment, stable: shot.stable, area: shot.area } });
+      const seen = (o.images ?? 'placeholder') === 'exact' ? { design: [], page: [] } : picturesIn(w.nodes, shot.elements, check.pairs);
+      const covered = Math.max(seen.design.length, seen.page.length);
+      const originals = { reference: reference.artifact, actual: photo };
+      const { reference: drawn, actual } = covered ? await this.#covered(originals, { reference: pictureAreas(seen.design, w.nodes, reference.scale, (id, e) => check.pairs.some((p) => p.nodeId === id && p.selector !== e.selector)), actual: elementAreas(seen.page, shot.elements, shot.offset, 2) }, shot) : originals;
+      if (covered) notes.push(`${covered === 1 ? 'One picture is' : `${covered} pictures are`} covered with the same gray in the design and on the page, as what ${covered === 1 ? 'it shows is' : 'they show is'} not compared.`);
       const instances: SeenInstance[] = f.seen.map(({ e, check: c }, n) => ({ nth: n + 1, size: c.size.page, texts: c.pairs.flatMap((p) => p.page ?? []).slice(0, 4), props: e.components?.find((x) => x.name === component)?.props ?? {}, shows: [c.pairs.length, c.pairs.length + c.onlyInDesign.length] }));
       const report: ComponentReport = {
         ...check, createdAt: new Date().toISOString(), designId: o.designId, nodeId: w.nodeId, name: w.root!.node.name, url: shot.environment.url, selector: shot.root.selector, component: component ?? null, foundBy: by, nth, instances,
-        environment: shot.environment, warnings: [...reference.warnings, ...shot.warnings], consoleErrors: shot.consoleErrors, notes, artifacts: { reference: reference.artifact.id, actual: actual.id },
+        environment: shot.environment, warnings: [...reference.warnings, ...shot.warnings], consoleErrors: shot.consoleErrors, notes, artifacts: { reference: drawn.id, actual: actual.id, ...(covered ? { originals: { reference: reference.artifact.id, actual: photo.id } } : {}) }, covered,
       };
       const artifact = this.#store.addArtifact({ data: Buffer.from(JSON.stringify(report)), mime: 'application/json', kind: 'component-check', meta: { designId: o.designId, nodeId: w.nodeId, name: report.name, component: report.component, differences: check.differences.length } });
-      checks.push({ nodeId: w.nodeId, label: w.label, report, reference: reference.artifact, actual, artifact });
+      checks.push({ nodeId: w.nodeId, label: w.label, report, reference: drawn, actual, artifact });
     }
     return { checks, missing, by };
+  }
+  /** The same two pictures, with what is in their pictures covered. */
+  async #covered(from: { reference: Artifact; actual: Artifact }, covers: Covers, shot: Capture): Promise<{ reference: Artifact; actual: Artifact }> {
+    const dir = mkdtempSync(join(this.#store.root, 'cover-'));
+    try {
+      const [reference, actual] = [join(dir, 'reference.png'), join(dir, 'actual.png')];
+      await Promise.all([this.#core.coverImage({ path: from.reference.path, areas: covers.reference, out: reference }), this.#core.coverImage({ path: from.actual.path, areas: covers.actual, out: actual })]);
+      return {
+        reference: this.#store.adoptFile(reference, { mime: 'image/png', kind: 'reference', meta: { ...from.reference.meta, covered: from.reference.id } }),
+        actual: this.#store.adoptFile(actual, { mime: 'image/png', kind: 'screenshot', meta: { covered: from.actual.id, environment: shot.environment, stable: shot.stable, area: shot.area } }),
+      };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   }
   #notOnPage(elements: ElementInfo[], component: string | undefined, selector: string | undefined): PixelForgeError {
     const other = 'It may need another address, a click first, or another device.';
@@ -274,16 +297,16 @@ export class VisualTester {
   }
 
   /** Compares two stored images. Works without Figma or a browser. */
-  async compareImages(o: { reference: string; actual: string; regions?: { id: string; rect: Region['bounds'] }[]; ignore?: IgnoredArea[]; options?: CompareOptions | undefined; sessionId?: string | undefined }) {
+  async compareImages(o: { reference: string; actual: string; regions?: { id: string; rect: Region['bounds'] }[]; ignore?: IgnoredArea[]; covers?: Covers | undefined; options?: CompareOptions | undefined; sessionId?: string | undefined }) {
     const [ref, act] = [this.#store.getArtifact(o.reference), this.#store.getArtifact(o.actual)];
     const dir = mkdtempSync(join(this.#store.root, 'compare-'));
     try {
       const { report, artifacts } = await this.#core.compareImages({
-        reference: ref.path, actual: act.path, outDir: dir, ...(o.regions ? { regions: o.regions } : {}), ...(o.ignore?.length ? { ignore: o.ignore } : {}), ...(o.options ? { options: o.options } : {}),
+        reference: ref.path, actual: act.path, outDir: dir, ...(o.regions ? { regions: o.regions } : {}), ...(o.ignore?.length ? { ignore: o.ignore } : {}), ...(o.covers ? { covers: o.covers } : {}), ...(o.options ? { options: o.options } : {}),
       });
       const keep = (path: string, kind: string) => this.#store.adoptFile(path, { mime: 'image/png', kind, sessionId: o.sessionId, meta: { reference: ref.id, actual: act.id } }).id;
       const ids: ArtifactIds = {
-        reference: ref.id, actual: act.id, heatmap: keep(artifacts!.heatmap, 'heatmap'), overlay: keep(artifacts!.overlay, 'overlay'), difference: keep(artifacts!.mask, 'difference'),
+        ...(artifacts!.covered ? { reference: keep(artifacts!.covered.reference, 'reference'), actual: keep(artifacts!.covered.actual, 'screenshot'), originals: { reference: ref.id, actual: act.id } } : { reference: ref.id, actual: act.id }), heatmap: keep(artifacts!.heatmap, 'heatmap'), overlay: keep(artifacts!.overlay, 'overlay'), difference: keep(artifacts!.mask, 'difference'),
       };
       return { report, artifacts: ids };
     } finally {
@@ -347,19 +370,20 @@ export class VisualTester {
     mapping.unknownIds = mapping.unknownIds.filter((u) => !device.nodeIds.has(u.id));
     const rule = o.images ?? 'placeholder';
     const found = rule === 'exact' ? [] : findPictures(nodes, mapping, capture.elements);
-    // First with nothing left out: only what this shows to be another picture is.
+    // First with nothing covered, to tell which pictures are the design's own.
     const whole = found.length ? (await this.#core.compareImages({ reference: reference.artifact.path, actual: shot.artifact.path, regions, ...(notThePages.length ? { ignore: notThePages } : {}), options: { ...o.compare, maxOffset: 0 } })).report : null;
     const items = whole ? describePictures(found, whole, reference.scale) : [];
-    const other = found.filter((_, i) => items[i]!.status === 'different');
-    const { report: image, artifacts } = await this.compareImages({ reference: reference.artifact.id, actual: shot.artifact.id, regions, ignore: [...notThePages, ...pictureAreas(other, nodes, reference.scale)], options: o.compare, sessionId: o.sessionId });
-    if (other.length) {
+    const covered = found.filter((f, i) => (items[i]!.covered = toCover(f, items[i]!.status)));
+    const covers = covered.length ? { reference: pictureAreas(covered, nodes, reference.scale, (id, e) => !!mapping.mappings.get(id)?.elements.some((i) => i !== e.index)), actual: elementAreas([...new Set(covered.map((f) => f.element!))], capture.elements, capture.offset, scale) } : undefined;
+    const { report: image, artifacts } = await this.compareImages({ reference: reference.artifact.id, actual: shot.artifact.id, regions, ignore: notThePages, covers, options: o.compare, sessionId: o.sessionId });
+    if (covers) {
       // What was left out altogether keeps its real numbers, marked as not judged.
       const judged = new Map(image.regions.map((r) => [r.id, r]));
       image.regions = whole!.regions.map((r) => judged.get(r.id) ?? { ...r, ignoredPercent: 100 });
     }
     const pictures: PictureReport = {
-      rule, items, ignoredPercent: other.length ? Math.max(0, image.ignoredPercent - whole!.ignoredPercent) : 0,
-      whole: other.length ? { visibleDifferencePercent: whole!.color.overThresholdPercent, differentPercent: whole!.exact.differentPercent, ssim: whole!.ssim } : null,
+      rule, items, ignoredPercent: covers ? Math.max(0, image.ignoredPercent - whole!.ignoredPercent) : 0,
+      whole: covers ? { visibleDifferencePercent: whole!.color.overThresholdPercent, differentPercent: whole!.exact.differentPercent, ssim: whole!.ssim } : null,
     };
     const checked = classify({
       nodes, mapping, elements: capture.elements, image, scale: reference.scale, frame: { width: size.width, height: size.height },
@@ -373,7 +397,10 @@ export class VisualTester {
 
     const notes = [...checked.notes];
     notes.push(...deviceNotes(device, all, size.width));
-    if (other.length) notes.push(`${other.length === 1 ? 'One picture shows' : `${other.length} pictures show`} something else than in the design (${items.filter((p) => p.status === 'different').slice(0, 5).map((p) => p.name).join(', ')}${other.length > 5 ? ', …' : ''}). Place, size and shape were judged, the pixels in ${other.length === 1 ? 'it' : 'them'} were not: ${pictures.ignoredPercent.toFixed(1)}% of the frame. If the page should show the design's own pictures, compare with images "exact".`);
+    if (covers) {
+      const names = `${covered.slice(0, 5).map((f) => f.node.node.name).join(', ')}${covered.length > 5 ? ', …' : ''}`;
+      notes.push(`${covered.length === 1 ? 'One picture was' : `${covered.length} pictures were`} covered with the same gray in both (${names}). Place, size and shape were judged, what ${covered.length === 1 ? 'it shows was' : 'they show was'} not: ${pictures.ignoredPercent.toFixed(1)}% of the frame. What is see-through and lies on a picture, such as a text, is covered with it and judged by its styles alone. If the page should show the design's own pictures, compare with images "exact".`);
+    }
     if (!image.dimensionsMatch) notes.push(`The images differ in size (${image.reference.width}×${image.reference.height} and ${image.actual.width}×${image.actual.height}); the area only one covers counts as different.`);
     const [ox, oy] = image.alignment?.offset ?? [0, 0];
     if (ox || oy) notes.push(`Everything appears shifted by (${ox}, ${oy})px. Diagnosis only: all metrics are measured without correcting it.`);
@@ -441,7 +468,7 @@ export class VisualTester {
     const [results, others] = await Promise.all([
       Promise.all(frames.map(async (f) => {
         const { report: r, reportArtifact } = await this.compareFrame({ designId: f.designId, nodeId: f.nodeId, capture: o.capture, ...(o.scale ? { scale: o.scale } : {}), ...(o.criteria ? { criteria: o.criteria } : {}), images: o.images });
-        return { nodeId: f.nodeId, name: r.design.name, width: f.width, reportId: reportArtifact.id, verified: r.verdict.status === 'pass', verdict: r.verdict, visibleDifferencePercent: r.image.color.overThresholdPercent, findings: r.findings.length, picturesNotJudged: r.pictures!.items.filter((x) => x.status === 'different').length,
+        return { nodeId: f.nodeId, name: r.design.name, width: f.width, reportId: reportArtifact.id, verified: r.verdict.status === 'pass', verdict: r.verdict, visibleDifferencePercent: r.image.color.overThresholdPercent, findings: r.findings.length, picturesNotJudged: r.pictures!.items.filter((x) => x.covered).length,
           overflow: r.findings.filter((x) => x.category === 'overflow').map((x) => x.suggestion), missing: r.findings.filter((x) => x.category === 'missing-element').map((x) => x.expected), extra: r.findings.filter((x) => x.category === 'extra-element').map((x) => x.actual) };
       })),
       Promise.all([...new Set(o.otherWidths ?? [])].filter((w) => !frames.some((f) => Math.ceil(f.width) === w)).map(async (width) => {
