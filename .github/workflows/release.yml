@@ -69,14 +69,15 @@ jobs:
         run: npm whoami
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # npm need not wait for this: the job of the extension can be run again by itself.
       - name: Open VSX knows the token and the namespace
         if: ${{ !cancelled() }}
-        run: npx --yes ovsx@1.5.0 verify-pat alirezahemmati
+        run: npx --yes ovsx@1.5.0 verify-pat alirezahemmati || echo "::warning::Open VSX refuses the token or the namespace, so the extension will not get there"
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
       # What `vsce publish --oidc` does first. The credential it gets is thrown away.
       - name: The Marketplace trusts this workflow
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && vars.MARKETPLACE_TRUSTED == 'true' }}
         run: node -e "require('@vscode/vsce/out/oidc').getOIDCCredential('alirezahemmati').then(() => console.log('Trusted'), (e) => { console.error(e.message); process.exit(1); })"
 
   publish:
@@ -121,7 +122,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with: { pattern: extension-*, path: extensions, merge-multiple: true }
+      # Without the variable, the files of the job "core" are uploaded by hand on the page of the publisher.
       - name: VS Code Marketplace
+        if: vars.MARKETPLACE_TRUSTED == 'true'
         run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath extensions/*.vsix
       # Where Cursor, Windsurf and VSCodium look.
       - name: Open VSX
