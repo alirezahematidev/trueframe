@@ -19,7 +19,7 @@ import {
   TextArea,
   TextField,
 } from '../controls.tsx';
-import { FixAll, FixOne, FixState, leftOf, type Fixes } from '../fix.tsx';
+import { FixAll, FixOne, FixState, leftOf, startCompare, type Fixes } from '../fix.tsx';
 import { FrameChoice, framesIn, type Choice } from '../frames.tsx';
 import { Icon } from '../icons.tsx';
 import { ask, toast } from '../overlay.tsx';
@@ -185,12 +185,15 @@ function NewRun({ query }: { query: URLSearchParams }) {
     keepPreview: false,
     keepMarkers: false,
     useModel: false,
+    byAgent: true,
   });
   const on =
     <K extends keyof typeof v>(k: K) =>
     (x: (typeof v)[K]) =>
       set((o) => ({ ...o, [k]: x }));
   const s = settings.data;
+  /** Who compares, where somebody wants a page compared. */
+  const agent = v.mode === 'existing' && v.byAgent ? (s?.agent ?? null) : null;
   const may = (p: string) => s?.effective.permissions.includes(p) ?? true;
   const missing = [
     ...(v.mode === 'existing' || may('write') ? [] : ['write']),
@@ -227,6 +230,20 @@ function NewRun({ query }: { query: URLSearchParams }) {
       const frames = await framesIn(v.design.trim());
       if (frames) {
         setChoice({ of: v.design, frames });
+        return;
+      }
+      if (agent) {
+        const id = await startCompare(
+          {
+            design: v.design.trim(),
+            url: v.url.trim(),
+            about: v.about.trim(),
+            device: v.device || null,
+            selector: v.rootSelector.trim(),
+          },
+          agent,
+        );
+        if (id) go('runs', id);
         return;
       }
       const own =
@@ -318,8 +335,24 @@ function NewRun({ query }: { query: URLSearchParams }) {
                   onChange={on('about')}
                   max={500}
                   placeholder="The product card with a discount, and the one that is sold out"
-                  hint="Optional, in your own words. The element is found on the page by itself; your words choose among the states the design shows."
+                  hint={
+                    agent
+                      ? 'Optional, in your own words, such as “the gallery on mobile”.'
+                      : 'Optional, in your own words. They choose among the states the design shows.'
+                  }
                 />
+                {s?.agent && (
+                  <Switch
+                    label={`Let ${s.agent} compare`}
+                    hint={
+                      agent
+                        ? 'It reads the design and the notes around it, opens the page the right way, and looks at both pictures. It uses your account and changes nothing.'
+                        : 'Off: a fixed search finds the element. That takes seconds and uses no account, but it can take the wrong one.'
+                    }
+                    checked={v.byAgent}
+                    onChange={on('byAgent')}
+                  />
+                )}
               </>
             ) : (
               <div className="fields three">
@@ -341,27 +374,29 @@ function NewRun({ query }: { query: URLSearchParams }) {
             )}
             <Disclosure title="More options" open={!!(tried && (errors.maxIterations || errors.scale))}>
               <div className="stack">
-                <div className="fields">
-                  <NumberField
-                    label="Most corrections"
-                    value={v.maxIterations}
-                    onChange={on('maxIterations')}
-                    min={0}
-                    max={50}
-                    placeholder={String(s?.settings.maxIterations ?? 10)}
-                    error={say('maxIterations')}
-                  />
-                  <NumberField
-                    label="Pixels per design pixel"
-                    value={v.scale}
-                    onChange={on('scale')}
-                    min={0.5}
-                    max={4}
-                    step={0.5}
-                    placeholder="1"
-                    error={say('scale')}
-                  />
-                </div>
+                {!agent && (
+                  <div className="fields">
+                    <NumberField
+                      label="Most corrections"
+                      value={v.maxIterations}
+                      onChange={on('maxIterations')}
+                      min={0}
+                      max={50}
+                      placeholder={String(s?.settings.maxIterations ?? 10)}
+                      error={say('maxIterations')}
+                    />
+                    <NumberField
+                      label="Pixels per design pixel"
+                      value={v.scale}
+                      onChange={on('scale')}
+                      min={0.5}
+                      max={4}
+                      step={0.5}
+                      placeholder="1"
+                      error={say('scale')}
+                    />
+                  </div>
+                )}
                 {v.mode === 'existing' && (
                   <div className="fields">
                     <Select label="Open the page as" options={DEVICES} value={v.device} onChange={on('device')} />
@@ -375,17 +410,19 @@ function NewRun({ query }: { query: URLSearchParams }) {
                     />
                   </div>
                 )}
-                <Select
-                  label="Pictures on the page"
-                  hint={
-                    (v.images || settings.data?.settings.images) === 'exact'
-                      ? 'Every picture is compared with the design’s, pixel by pixel.'
-                      : 'Pictures are covered with the same gray in both. Their place, size and shape are judged, not what they show.'
-                  }
-                  options={IMAGES}
-                  value={v.images}
-                  onChange={on('images')}
-                />
+                {!agent && (
+                  <Select
+                    label="Pictures on the page"
+                    hint={
+                      (v.images || settings.data?.settings.images) === 'exact'
+                        ? 'Every picture is compared with the design’s, pixel by pixel.'
+                        : 'Pictures are covered with the same gray in both. Their place, size and shape are judged, not what they show.'
+                    }
+                    options={IMAGES}
+                    value={v.images}
+                    onChange={on('images')}
+                  />
+                )}
                 {v.mode === 'generate' && (
                   <Switch
                     label="Keep the preview page"
@@ -402,21 +439,23 @@ function NewRun({ query }: { query: URLSearchParams }) {
                     onChange={on('keepMarkers')}
                   />
                 )}
-                <Switch
-                  label="Let the language model propose edits"
-                  hint={
-                    s && !s.settings.llm.enabled ? (
-                      <>
-                        Turn a model on in <a href="#/settings/model">the settings</a> first.
-                      </>
-                    ) : (
-                      'Only where no rule applies.'
-                    )
-                  }
-                  disabled={!!s && !s.settings.llm.enabled}
-                  checked={v.useModel}
-                  onChange={on('useModel')}
-                />
+                {!agent && (
+                  <Switch
+                    label="Let the language model propose edits"
+                    hint={
+                      s && !s.settings.llm.enabled ? (
+                        <>
+                          Turn a model on in <a href="#/settings/model">the settings</a> first.
+                        </>
+                      ) : (
+                        'Only where no rule applies.'
+                      )
+                    }
+                    disabled={!!s && !s.settings.llm.enabled}
+                    checked={v.useModel}
+                    onChange={on('useModel')}
+                  />
+                )}
               </div>
             </Disclosure>
           </div>
@@ -760,7 +799,7 @@ function RunView({ id }: { id: string }) {
                       <span className="soft">
                         {percent(c.visibleDifferencePercent.from)} → {percent(c.visibleDifferencePercent.to)}
                       </span>
-                      <a href={href('compare', c.reportId, { r: id })}>Compare</a>
+                      {c.reportId && <a href={href('compare', c.reportId, { r: id })}>Compare</a>}
                     </div>
                     <p>
                       {c.why}
@@ -917,7 +956,8 @@ const KINDS = [
   { value: 'approval', label: 'Approvals' },
 ] as const;
 /** What happened, step by step. Follows new lines while its end is in view. */
-export function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
+export function Log({ events, live, open = live }: { events: RunEvent[]; live: boolean; open?: boolean }) {
+  const [on, setOn] = useState(open);
   const [kind, setKind] = useState<(typeof KINDS)[number]['value']>('');
   const box = useRef<HTMLOListElement>(null);
   const shown = useMemo(() => events.filter((e) => !kind || e.kind === kind), [events, kind]);
@@ -926,18 +966,25 @@ export function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
   const [left, setLeft] = useState<number | null>(live ? null : (last ?? 0));
   const end = () => box.current?.scrollTo({ top: box.current.scrollHeight });
   useLayoutEffect(() => {
-    if (left === null && last !== undefined) box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [last, left]);
+    if (on && left === null && last !== undefined) box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [last, left, on]);
   const behind = live && left !== null && last !== undefined && last > left;
   return (
-    <section className="card flush log-card">
+    <section className={`card flush log-card${on ? '' : ' folded'}`}>
       <header>
-        <h2>Log</h2>
-        <div className="actions">
-          <Select label="Show" hideLabel small options={KINDS} value={kind} onChange={setKind} />
-        </div>
+        <h2>
+          <button type="button" className="unfold" aria-expanded={on} onClick={() => setOn(!on)}>
+            <Icon name="right" size={14} />
+            Log
+          </button>
+        </h2>
+        {on && (
+          <div className="actions">
+            <Select label="Show" hideLabel small options={KINDS} value={kind} onChange={setKind} />
+          </div>
+        )}
       </header>
-      {shown.length ? (
+      {!on ? null : shown.length ? (
         <ol
           className="log"
           ref={box}
@@ -978,7 +1025,7 @@ export function Log({ events, live }: { events: RunEvent[]; live: boolean }) {
       ) : (
         <Empty>{kind ? 'Nothing of this kind.' : live ? 'Waiting for the first line…' : 'Nothing was logged.'}</Empty>
       )}
-      {behind && (
+      {on && behind && (
         <Button small className="to-end" icon="down" onClick={end}>
           Newest
         </Button>

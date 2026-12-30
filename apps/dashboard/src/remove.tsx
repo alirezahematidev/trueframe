@@ -1,3 +1,4 @@
+import type { AgentCheck } from '@trueframe/agent-workflows';
 import type { aboutDesign, aboutProject, aboutRun } from '@trueframe/platform';
 import { useState, type ReactNode } from 'react';
 
@@ -10,7 +11,10 @@ import { bytes, Loading, Path, Problem } from './ui.tsx';
 type Target =
   | { kind: 'run'; id: string; live: boolean }
   | { kind: 'design'; id: string }
-  | { kind: 'project'; id: string };
+  | { kind: 'project'; id: string }
+  /** A comparison of a whole frame, or of one state in a workflow. */
+  | { kind: 'report'; id: string }
+  | { kind: 'check'; id: string; node: string; check: AgentCheck['kind'] };
 const asked = signal<(Target & { name: string; done?: (() => void) | undefined }) | null>(null);
 /** Asks before something is deleted, says what goes with it, and deletes it. `done` is called once it is gone. */
 export const remove = (t: Target & { name: string }, done?: () => void): void => asked.set({ ...t, done });
@@ -49,6 +53,9 @@ export function Removals() {
   if (!t) return null;
   if (t.kind === 'run') return <RemoveRun key={t.id} id={t.id} name={t.name} live={t.live} />;
   if (t.kind === 'design') return <RemoveDesign key={t.id} id={t.id} name={t.name} />;
+  if (t.kind === 'report') return <RemoveComparison name={t.name} body={{ report: t.id }} />;
+  if (t.kind === 'check')
+    return <RemoveComparison name={t.name} body={{ check: { run: t.id, node: t.node, kind: t.check } }} />;
   return <RemoveProject key={t.id} root={t.id} name={t.name} />;
 }
 /** The window around each of them: the button, its progress, and what went wrong. */
@@ -64,7 +71,7 @@ function Ask({
   title: string;
   action: string;
   body: object;
-  loading: ReturnType<typeof useLoad>;
+  loading: Pick<ReturnType<typeof useLoad>, 'data' | 'error' | 'reload'>;
   blocked?: boolean;
   children: ReactNode;
   said: string;
@@ -105,6 +112,24 @@ function Ask({
       )}
       <Problem error={act.error} />
     </Dialog>
+  );
+}
+
+const NOTHING_TO_LOAD = { data: true, error: undefined, reload: () => undefined };
+function RemoveComparison({ name, body }: { name: string; body: object }) {
+  return (
+    <Ask
+      title={`Delete the comparison “${name}”?`}
+      action="Delete comparison"
+      said="The comparison was deleted"
+      body={body}
+      loading={NOTHING_TO_LOAD}
+    >
+      <Fate
+        goes={<p>Its pictures and the differences it found.</p>}
+        stays={<p>Your code, and the design in Figma.</p>}
+      />
+    </Ask>
   );
 }
 

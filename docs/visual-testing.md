@@ -130,13 +130,26 @@ The pictures in the answer are there for that.
 
 ### From the dashboard
 
-**Workflows → New workflow → Check a page that exists** does the same without an agent. Give the
-Figma link and the address of a running page, and say in your own words what should be compared
-if the link shows more than you mean. The result shows each state of the design beside the
-element that was taken for it, what differs between the two, and which states were not compared,
-with the reason. **Check again** repeats it after a change.
+**Workflows → New workflow → Check a page that exists** does the same without a prompt. Give the
+Figma link and the address of a running page, and say in your own words what you mean, such as
+"the gallery on mobile".
 
-What the link leads to decides what happens:
+Where Claude Code is installed, **Let Claude Code compare** is on. Trueframe then starts it in
+the background, with your own account. It reads the design and the notes around it, decides what
+the page is opened as, and compares each state. It looks at both pictures of each, and checks
+again where the wrong element was taken. It can read your code but changes no file and runs no
+command, and you can watch or stop it. **Compare again** repeats it after a change. If the model
+in your Claude settings is not available, the default model of your account is used and the page
+says so.
+
+With the switch off, or without Claude Code, a fixed search finds the element. That takes seconds
+and uses no account, but it can take the wrong one. **Check again** repeats it.
+
+Both show each state of the design beside the element that was taken for it, what differs between
+the two, and which states were not compared. The bin beside a comparison deletes it with its
+pictures, here and under **Comparisons**. The code and the rest of the workflow stay.
+
+Without Claude Code, what the link leads to decides what happens:
 
 | The link shows | What is compared |
 | --- | --- |

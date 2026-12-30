@@ -188,7 +188,7 @@ export class Store {
       this.#run('UPDATE artifacts SET session_id = NULL WHERE session_id = ? AND id IN (SELECT artifact_id FROM baselines)', sessionId);
       this.#run('UPDATE fixes SET run_id = NULL WHERE run_id = ?', id);
       return [
-        ...this.#all("DELETE FROM fixes WHERE source = ? OR source IN (SELECT 'report:' || id FROM artifacts WHERE session_id = ?) RETURNING id", `run:${id}`, sessionId),
+        ...this.#all("DELETE FROM fixes WHERE source IN (?, ?) OR source IN (SELECT 'report:' || id FROM artifacts WHERE session_id = ?) RETURNING id", `run:${id}`, `ask:${id}`, sessionId),
         ...this.#all('DELETE FROM artifacts WHERE session_id = ? RETURNING sha256, mime', sessionId),
         ...this.#all('DELETE FROM iterations WHERE session_id = ? RETURNING number', sessionId), ...this.#all('DELETE FROM events WHERE run_id = ? RETURNING seq', id),
         ...this.#all('DELETE FROM approvals WHERE run_id = ? RETURNING id', id), ...this.#all('DELETE FROM runs WHERE id = ? RETURNING id', id), ...this.#all('DELETE FROM sessions WHERE id = ? RETURNING id', sessionId),
@@ -246,6 +246,7 @@ export class Store {
     rmSync(path);
     return stored;
   }
+  hasArtifact(id: string): boolean { return !!this.#get('SELECT 1 FROM artifacts WHERE id = ?', id); }
   getArtifact(id: string): Artifact {
     const r = this.#get('SELECT * FROM artifacts WHERE id = ?', id);
     if (!r) throw new TrueframeError('artifact_not_found', `No artifact ${id}`);

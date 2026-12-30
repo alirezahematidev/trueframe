@@ -225,7 +225,11 @@ export class BrowserRunner {
         // Otherwise a renamed class would quietly bring the changing part back.
         if (!n) warnings.push(`Nothing on the page matches ${o.mask![i]}, so nothing was covered there.`);
       }
-      const shoot = () => page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'device', clip, ...(o.fullPage && !o.rootSelector ? { fullPage: true } : {}), ...(mask.length ? { mask, maskColor: '#8A8F98' } : {}) });
+      const shoot = () => page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'device', clip, ...(o.fullPage && !o.rootSelector ? { fullPage: true } : {}), ...(mask.length ? { mask, maskColor: '#8A8F98' } : {}) }).catch((e: Error) => {
+        // The window is as large as the design, so in one of 40 px a page can lay a small part out of reach.
+        if (o.rootSelector && e.message.includes('Clipped area')) throw new TrueframeError('outside_window', `${o.rootSelector} lies outside of a window of ${viewport.width} × ${viewport.height} px, which is as large as the design`, 'For a part of a page use visual_check_component with this as "selector". It opens the page as large as a real window.');
+        throw e;
+      });
       const { png, stable } = await this.#still(page, shoot, warnings);
       const { elements, documentSize } = await this.#read(page, name, o.rootSelector ?? null, !!o.components, warnings);
       return {

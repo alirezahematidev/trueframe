@@ -13,6 +13,14 @@ export function windowFor(b: Brief): { device: 'phone' | 'desktop'; width: numbe
   return w! <= 480 ? { device: 'phone', ...WINDOWS.phone, why: `Opened as a phone, since it is ${w} px wide in the design` } : { device: 'desktop', ...WINDOWS.desktop, why: `Opened as a desktop, since it is ${w} px wide in the design` };
 }
 
+const PHONE = /\b(?:in|on|for|as)(?: an?| the)? (?:mobile|phone)s?(?=\s*(?:[,.;:!?)]|$|(?:and|but|with|only|too|also)\b))|\bmobile (?:view|version|size|layout|screen|web|page|design)\b|^\s*mobile\s*$|(?:در|روی|نسخه|نسخهٔ|حالت) ?(?:ی )?موبایل/iu;
+const DESKTOP = /\b(?:in|on|for|as)(?: an?| the)? desktops?(?=\s*(?:[,.;:!?)]|$|(?:and|but|with|only|too|also)\b))|\bdesktop (?:view|version|size|layout|screen|web|page|design)\b|^\s*desktop\s*$|(?:در|روی|نسخه|نسخهٔ|حالت) ?(?:ی )?دسکتاپ/iu;
+/** What somebody said the page is to be opened as. Only where they said one: a shop also sells phones. */
+export function deviceIn(about: string | undefined): 'phone' | 'desktop' | undefined {
+  const [phone, desktop] = [PHONE.test(about ?? ''), DESKTOP.test(about ?? '')];
+  return phone === desktop ? undefined : phone ? 'phone' : 'desktop';
+}
+
 export interface LinkState { nodeId: string; label: string; group: string | null; /** Names of the components that stand inside of it. */ holds?: string[] }
 /** Words that say nothing about which part is meant. */
 const EMPTY = new Set(['the', 'and', 'with', 'for', 'from', 'that', 'this', 'its', 'are', 'was', 'all', 'any', 'new', 'on', 'in', 'of', 'to', 'is', 'it', 'at', 'as', 'by', 'or', 'an', 'my', 'page', 'compare', 'check', 'test', 'design', 'figma', 'component', 'state', 'states', 'only', 'should', 'be', 'like', 'same']);
@@ -100,13 +108,14 @@ export interface LinkCheck extends StatesCheck {
 export async function checkLink(tester: VisualTester, i: LinkCheckInput): Promise<LinkCheck> {
   const { states, more, understood, rivals } = statesOf(i.brief, i.about);
   const sized = windowFor(i.brief);
-  const as = i.device ?? (i.width ? (isPhone(i.width) ? 'phone' : 'desktop') : sized.device);
-  const width = i.width ?? (i.device && i.device !== sized.device ? WINDOWS[i.device].width : sized.width);
+  const said = i.width ? undefined : deviceIn(i.about);
+  const as = i.device ?? (i.width ? (isPhone(i.width) ? 'phone' : 'desktop') : said ?? sized.device);
+  const width = i.width ?? (as === sized.device ? sized.width : WINDOWS[as].width);
   const tall = Math.max(...i.brief.subjects.flatMap((s) => s.sizes.map((x) => Number(x.split('×')[1]) || 0)), states.length === 1 ? i.brief.size?.[1] ?? 0 : 0);
   const r = await tester.checkStates({
     designId: i.designId, states, rivals, unlessAlone: i.unlessAlone, component: i.component, selector: i.selector, nth: i.nth, parts: i.parts, exactTexts: i.exactTexts, images: i.images, limit: i.limit,
     capture: { url: i.url, width, height: i.height ?? Math.max(WINDOWS[as].height, Math.min(4000, Math.ceil(tall * 1.3) + 40)), device: as, ...i.browser, waitForSelector: i.waitForSelector, click: i.click },
   });
-  return { ...r, states, more, understood, window: { openedAs: as, width, ...(i.device || i.width ? {} : { assumed: `${sized.why}. Pass device or width if that is wrong.` }) } };
+  return { ...r, states, more, understood, window: { openedAs: as, width, ...(i.device || i.width || said ? {} : { assumed: `${sized.why}. Pass device or width if that is wrong.` }) } };
 }
 export type { StateCheck };

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Check a page that exists** lets Claude Code compare: it reads the design and your words, opens the page as a phone or a desktop, and looks at both pictures. It changes nothing. A switch turns it off
+- Comparisons can be deleted one by one
+- The panel is calmer: the result and its pictures come first, everything else is folded away, and the theme is that of the editor
+- Works too where the Claude settings of a project name a model that is not available
+
 ## 0.1.0
 
 First release.

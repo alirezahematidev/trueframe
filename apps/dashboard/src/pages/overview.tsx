@@ -16,7 +16,7 @@ import {
 import { remove, RemoveButton } from '../remove.tsx';
 import {
   Card,
-  Empty,
+  Fold,
   Loading,
   Notice,
   Page,
@@ -86,7 +86,13 @@ export function RunTable({ runs }: { runs: RunRow[] }) {
       {runs.map((r) => (
         <div
           role="row"
-          className={r.verdict || (r.agent && verdictOf(r.agent.states)) ? 'row' : 'row unmeasured'}
+          className={
+            r.verdict || (r.agent && verdictOf(r.agent.states))
+              ? r.status === 'completed'
+                ? 'row settled'
+                : 'row'
+              : 'row unmeasured'
+          }
           key={r.runId}
         >
           <span role="cell">
@@ -123,6 +129,24 @@ export function RunTable({ runs }: { runs: RunRow[] }) {
   );
 }
 
+/** Everything that was compared, the newest first: whole frames, and states inside of a workflow. */
+export const comparisonsOf = (o: Overview) =>
+  [
+    ...o.tests.map((t) => {
+      const name = t.name ?? `Node ${t.nodeId}`;
+      return {
+        key: t.reportId,
+        shown: { href: href('compare', t.reportId), name, verdict: t.verdict, pictures: t.pictures, at: t.createdAt },
+        remove: () => remove({ kind: 'report', id: t.reportId, name }),
+      };
+    }),
+    ...o.checks.map((c) => ({
+      key: `${c.runId} ${c.nodeId} ${c.kind}`,
+      shown: { href: href('runs', c.runId), name: c.name, verdict: c.result, pictures: c.pictures, at: c.at },
+      remove: () => remove({ kind: 'check', id: c.runId, node: c.nodeId, check: c.kind, name: c.name }),
+    })),
+  ].toSorted((a, b) => b.shown.at.localeCompare(a.shown.at));
+
 export function OverviewPage() {
   const { data, error, reload } = useOverview();
   const settings = useLoad('settings', () => get<State>('/api/settings'), { live: ['settings'] });
@@ -138,18 +162,9 @@ export function OverviewPage() {
         {error ? <Problem error={error} retry={reload} /> : <Loading />}
       </Page>
     );
-  const done = data.runs.filter((r) => r.status === 'completed');
   const waiting = data.runs.filter((r) => r.pending > 0);
   const running = data.runs.filter(isLive);
-  const stats: [string, number][] = [
-    ['Running', running.length],
-    ['Waiting for you', waiting.length],
-    ['Finished', done.length],
-    [
-      'Finished and verified',
-      done.filter((r) => r.verdict === 'pass' || (r.agent && verdictOf(r.agent.states)?.[0] === 'matches')).length,
-    ],
-  ];
+  const latest = comparisonsOf(data).slice(0, 4);
   return (
     <Page title="Overview" actions={actions}>
       <Problem error={error} retry={reload} />
@@ -203,39 +218,6 @@ export function OverviewPage() {
         </Notice>
       )}
       {data.runs.length > 0 && (
-        <dl className="stats">
-          {stats.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {data.tests.length > 0 && (
-        <Card
-          title="Latest comparisons"
-          actions={
-            <LinkButton small kind="ghost" href={href('compare')}>
-              All comparisons
-            </LinkButton>
-          }
-        >
-          <ul className="results">
-            {data.tests.slice(0, 4).map((t) => (
-              <Result
-                key={t.reportId}
-                href={href('compare', t.reportId)}
-                name={t.name ?? `Node ${t.nodeId}`}
-                verdict={t.verdict}
-                pictures={t.pictures}
-                at={t.createdAt}
-              />
-            ))}
-          </ul>
-        </Card>
-      )}
-      {data.runs.length > 0 && (
         <Card
           flush
           title="Workflows"
@@ -248,55 +230,49 @@ export function OverviewPage() {
           <RunTable runs={data.runs.slice(0, 6)} />
         </Card>
       )}
-      <div className="columns">
-        <Card flush title="Figma documents">
-          {data.designs.length ? (
-            <ul className="list">
-              {data.designs.slice(0, 6).map((d) => (
-                <li className="row" key={d.id}>
-                  <Icon name="design" />
-                  <a
-                    className="cover"
-                    dir="auto"
-                    href={href('design', null, { d: d.id })}
-                    data-tip={d.name}
-                    data-tip-cut=""
-                  >
-                    {d.name}
-                  </a>
-                  <span className="soft">
-                    <When at={d.openedAt} />
-                  </span>
-                  <RemoveButton
-                    tip="Delete this design"
-                    onClick={() => remove({ kind: 'design', id: d.id, name: d.name })}
-                  />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Designs you open appear here.</Empty>
-          )}
+      {latest.length > 0 && (
+        <Card
+          title="Latest comparisons"
+          actions={
+            <LinkButton small kind="ghost" href={href('compare')}>
+              All comparisons
+            </LinkButton>
+          }
+        >
+          <ul className="results">
+            {latest.map((c) => (
+              <Result key={c.key} {...c.shown} />
+            ))}
+          </ul>
         </Card>
-        {data.sessions.length > 0 && (
-          <Card flush title="Sessions">
-            <ul className="list">
-              {data.sessions.slice(0, 6).map((s) => (
-                <li className="row" key={s.id}>
-                  <Icon name="runs" />
-                  <span className="cut" dir="auto" data-tip={s.id}>
-                    {s.meta.goal ?? s.id.slice(0, 12)}
-                  </span>
-                  <Status value={s.status} />
-                  <span className="soft">
-                    <When at={s.updatedAt} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-      </div>
+      )}
+      {data.designs.length > 0 && (
+        <Fold title="Figma documents" count={data.designs.length}>
+          <ul className="list inset">
+            {data.designs.map((d) => (
+              <li className="row" key={d.id}>
+                <Icon name="design" />
+                <a
+                  className="cover"
+                  dir="auto"
+                  href={href('design', null, { d: d.id })}
+                  data-tip={d.name}
+                  data-tip-cut=""
+                >
+                  {d.name}
+                </a>
+                <span className="soft">
+                  <When at={d.openedAt} />
+                </span>
+                <RemoveButton
+                  tip="Delete this design"
+                  onClick={() => remove({ kind: 'design', id: d.id, name: d.name })}
+                />
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
     </Page>
   );
 }

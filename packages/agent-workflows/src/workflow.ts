@@ -335,6 +335,7 @@ export class Workflows {
             };
             save({ parts });
             enter('validate');
+            if (!parts.about && input.about?.trim()) log('info', 'The link shows one thing only, so your description had nothing to choose from');
             if (parts.about) log(parts.about.words.length ? 'decision' : 'warning', parts.about.words.length ? `"${parts.about.words.join('", "')}" in your description chose ${parts.about.kept} of ${parts.about.of} states` : 'Nothing in the design is called as in your description, so every state was looked for');
             if (!parts.checks.length) throw new TrueframeError('component_not_on_page', `Nothing on ${input.url} looks like what "${brief.name}" shows`, 'It may need another address, a state that the page has to be brought into first, or another device.');
             log('tool', `Opened as a ${r.window.openedAs}, ${r.window.width} px wide. ${parts.by === 'looks' ? 'The elements were found by what the component is made of' : 'The elements were found by the selector'}`, r.window.assumed ? { assumed: r.window.assumed } : undefined);
@@ -643,14 +644,16 @@ export function describeRun(store: Store, id: string, o: { brief?: boolean } = {
   const seen = agentView(run);
   const agent = seen && { ...seen, checks: seen.checks.map(whole) };
   const last = state.lastReport ? store.listIterations(run.sessionId).find((i) => i.reportArtifact === state.lastReport) : undefined;
+  /** A comparison can be deleted by itself. */
+  const there = (r: string | null | undefined) => (r && store.hasArtifact(r) ? r : null);
   return {
     runId: run.id, sessionId: run.sessionId, status: run.status, stage: run.stage, error: run.error, /** What an agent did, if it is the work of one. */ agent, interrupted: !agent && run.status === 'running' && !alive(owner), createdAt: run.createdAt, updatedAt: run.updatedAt, input: run.input,
     /** Set where the design is no screen: its states were looked for on the page and compared one by one. */
     parts: parts ? { ...parts, checks: parts.checks.map(whole) } : null,
-    verdict: last?.summary['verdict'] ?? (parts?.checks.length ? verdictOf(parts) : null), visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: state.lastReport ?? null, stopped: state.stopped ?? null,
+    verdict: last?.summary['verdict'] ?? (parts?.checks.length ? verdictOf(parts) : null), visibleDifferencePercent: last?.summary['visibleDifferencePercent'] ?? null, reportId: there(state.lastReport), stopped: state.stopped ?? null,
     designId: state.designId ?? null, component: generated && { name: generated.component, file: generated.componentFile, files: [...generated.files, ...generated.assets.map((a) => a.path)], reused: generated.reused, decisions: generated.decisions, notes: generated.notes, behaviour: generated.behaviour ?? [] },
     interactions: state.interactions ?? null,
-    projectCheck: state.check ?? null, checkpoint: state.checkpoint ?? null, undo: generated && generated.files.every((f) => !existsSync(join(String(run.input['project']), f))) ? [] : undoOrder(run.state as State), planArtifact: state.planArtifact ?? null, corrections: steps ?? [],
+    projectCheck: state.check ?? null, checkpoint: state.checkpoint ?? null, undo: generated && generated.files.every((f) => !existsSync(join(String(run.input['project']), f))) ? [] : undoOrder(run.state as State), planArtifact: state.planArtifact ?? null, corrections: (steps ?? []).map((s) => ({ ...s, reportId: there(s.reportId) })),
     unfixed: (unfixed ?? []).map((u) => ({ key: u.key, nodeId: u.finding.nodeId, name: u.finding.nodeName, reason: u.reason, severity: u.finding.severity, suggestion: u.finding.suggestion })),
     approvals: store.listApprovals({ runId: id }),
   };

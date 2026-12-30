@@ -4,9 +4,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeRun } from '@trueframe/agent-workflows';
+import { describeRun, type AgentCheck } from '@trueframe/agent-workflows';
 import { saveSnapshot } from '@trueframe/figma-plugin-bridge';
-import { aboutDesign, aboutProject, aboutRun, play, CONFIG_FILE, DATA_FOLDER, connectAgents, connectClaude, createPlatform, deleteDesign, deleteProject, knownProjects, listAgents, MCP_ENTRY, reconnectAgents, rememberProject, type Platform } from '@trueframe/platform';
+import { aboutDesign, aboutProject, aboutRun, play, CONFIG_FILE, DATA_FOLDER, connectAgents, connectClaude, createPlatform, deleteCheck, deleteDesign, deleteProject, deleteReport, knownProjects, listAgents, MCP_ENTRY, reconnectAgents, rememberProject, type Platform } from '@trueframe/platform';
 import { authorizeProject, fullPath, watchProject } from '@trueframe/project-analyzer';
 import { TrueframeError } from '@trueframe/shared-types';
 import { z } from 'zod';
@@ -61,6 +61,8 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
     // Whether a secret is set, never the secret.
     credentials: { figmaToken: !!config.figmaToken, figmaTokenType: config.figmaTokenType, anthropicApiKey: !!config.anthropicApiKey, from: { figmaToken: config.keyFrom('figmaToken'), anthropicApiKey: config.keyFrom('anthropicApiKey') } },
     figmaUsage: now.figmaUsage() ?? null,
+    /** The agent that can be started here. */
+    agent: now.fixes.agent,
   });
 
   // ---- the open project ----
@@ -141,8 +143,10 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
   const known = (): OpenProject[] => knownProjects(config.home).map((p) => ({ root: p.root, name: p.name, framework: p.framework }));
 
   const routes: [method: string, path: RegExp, run: (m: RegExpExecArray, req: IncomingMessage, url: URL) => unknown][] = [
-    ['GET', /^\/api\/overview$/, () => { const names = new Map(store.recentDesigns(500, { versions: true }).map((d) => [d.id, d.name])); const ofAgents = new Set(store.listRuns(200).filter((r) => r.input['mode'] === 'agent').map((r) => r.sessionId)); return {
-      project: project(), projects: known(), designs: store.recentDesigns(12), runs: store.listRuns(30).map((r) => { const d = describeRun(store, r.id, { brief: true }); return { runId: d.runId, agent: d.agent && { title: d.agent.title, client: d.agent.client, done: d.agent.done, connected: d.agent.connected, now: d.agent.now.at(-1)?.does ?? null, result: d.agent.result, states: d.agent.states }, status: d.status, stage: d.stage, interrupted: d.interrupted, verdict: d.verdict, visibleDifferencePercent: d.visibleDifferencePercent, reportId: d.reportId, pictures: pictures(d.reportId) ?? d.parts?.checks.find((c) => c.pictures)?.pictures ?? null, component: d.component?.name ?? d.parts?.name ?? null, project: r.input['project'], design: d.designId ?? r.input['design'], designName: names.get(d.designId ?? '') ?? null, pending: d.approvals.filter((a) => a.status === 'pending').length, createdAt: d.createdAt, updatedAt: d.updatedAt, error: d.error }; }),
+    ['GET', /^\/api\/overview$/, () => { const checks: { runId: string; nodeId: string; kind: AgentCheck['kind']; name: string; of: string | null; result: AgentCheck['result']; pictures: AgentCheck['pictures']; at: string }[] = []; const names = new Map(store.recentDesigns(500, { versions: true }).map((d) => [d.id, d.name])); const ofAgents = new Set(store.listRuns(200).filter((r) => r.input['mode'] === 'agent').map((r) => r.sessionId)); return {
+      project: project(), projects: known(), designs: store.recentDesigns(12), runs: store.listRuns(30).map((r) => { const d = describeRun(store, r.id, { brief: true }); for (const c of d.agent?.checks ?? d.parts?.checks ?? []) if (c.pictures && !c.reportId) checks.push({ runId: d.runId, nodeId: c.nodeId, kind: c.kind, name: c.label, of: d.agent?.title ?? d.parts?.name ?? null, result: c.result, pictures: c.pictures, at: c.at }); return { runId: d.runId, agent: d.agent && { title: d.agent.title, client: d.agent.client, done: d.agent.done, connected: d.agent.connected, now: d.agent.now.at(-1)?.does ?? null, result: d.agent.result, states: d.agent.states }, status: d.status, stage: d.stage, interrupted: d.interrupted, verdict: d.verdict, visibleDifferencePercent: d.visibleDifferencePercent, reportId: d.reportId, pictures: pictures(d.reportId) ?? d.parts?.checks.find((c) => c.pictures)?.pictures ?? null, component: d.component?.name ?? d.parts?.name ?? null, project: r.input['project'], design: d.designId ?? r.input['design'], designName: names.get(d.designId ?? '') ?? null, pending: d.approvals.filter((a) => a.status === 'pending').length, createdAt: d.createdAt, updatedAt: d.updatedAt, error: d.error }; }),
+      /** States of a design that were compared one by one. They have no report of their own, only a place in a workflow. */
+      checks: checks.toSorted((a, b) => b.at.localeCompare(a.at)).slice(0, 40),
       tests: store.recentArtifacts('report', 15).map((a) => ({ reportId: a.id, sessionId: a.sessionId, createdAt: a.createdAt, pictures: pictures(a.id), ...a.meta })), sessions: store.listSessions(40).filter((s) => !ofAgents.has(s.id)).slice(0, 20), agents: listAgents(config).filter((a) => a.state !== 'failed').map((a) => ({ id: a.id, client: a.client })), lastEvent: store.lastEventSeq(),
     }; }],
     ['POST', /^\/api\/tool\/([a-z_]+)$/, async (m, req) => {
@@ -164,8 +168,10 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
       throw new TrueframeError('bad_request', 'Say what: run, design or project');
     }],
     ['POST', /^\/api\/remove$/, async (_, req) => {
-      const a = z.union([z.strictObject({ run: z.string().max(100) }), z.strictObject({ design: z.string().max(2000), work: z.boolean() }), z.strictObject({ project: z.string().max(4000), data: z.boolean() })]).parse(await read(req, 10_000));
+      const a = z.union([z.strictObject({ run: z.string().max(100) }), z.strictObject({ report: z.string().max(100) }), z.strictObject({ check: z.strictObject({ run: z.string().max(100), node: z.string().max(500), kind: z.enum(['component', 'frame', 'behaviour']) }) }), z.strictObject({ design: z.string().max(2000), work: z.boolean() }), z.strictObject({ project: z.string().max(4000), data: z.boolean() })]).parse(await read(req, 10_000));
       if ('run' in a) { await now.fixes.leave(a.run); return now.workflows.remove(a.run); }
+      if ('report' in a) { const r = await deleteReport(now, a.report); shown.delete(a.report); tell({ topics: ['reports', 'runs'], files: [] }); return r; }
+      if ('check' in a) { const r = deleteCheck(now, a.check.run, a.check.node, a.check.kind); shown.clear(); tell({ topics: ['reports', 'runs'], files: [] }); return r; }
       if ('design' in a) return deleteDesign(now, a.design, { work: a.work });
       return removeProject(a.project, a.data);
     }],
@@ -184,6 +190,11 @@ export async function startApi(first: Platform, o: { port?: number; dist?: strin
       const wanted = { run: z.strictObject({ run: z.string().max(100), only: z.array(z.strictObject({ node: z.string().max(500), kind: z.enum(['component', 'frame', 'behaviour']), ids })).min(1).max(100).optional() }), report: z.strictObject({ report: z.string().max(100), ids }) };
       const { about, words, anyway } = z.strictObject({ about: z.union([wanted.run, wanted.report]), words: z.boolean().default(false), anyway: z.boolean().default(false) }).parse(await read(req, MAX_JSON));
       return words ? { text: now.fixes.text(about) } : now.fixes.add(about, { anyway });
+    }],
+    // An agent that only looks. It uses the account of the person, so a person starts it.
+    ['POST', /^\/api\/compare$/, async (_, req) => {
+      const { design, ...ask } = z.strictObject({ design: z.string().trim().min(1).max(2000), url: z.url({ protocol: /^https?$/ }).max(4000), about: z.string().trim().max(500).transform((s) => s || null).nullable().default(null), device: z.enum(['phone', 'desktop']).nullable().default(null), selector: z.string().trim().max(500).transform((s) => s || null).nullable().default(null) }).parse(await read(req, 20_000));
+      return now.fixes.compare(design, ask);
     }],
     ['POST', /^\/api\/fix\/([\w-]+)\/stop$/, async (m, req) => { await read(req, 1000); return now.fixes.stop(m[1]!); }],
     ['GET', /^\/api\/baselines$/, () => store.listBaselines()],

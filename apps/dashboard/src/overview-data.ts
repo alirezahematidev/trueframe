@@ -1,4 +1,4 @@
-import type { AgentView } from '@trueframe/agent-workflows';
+import type { AgentCheck, AgentView } from '@trueframe/agent-workflows';
 import type { OpenProject } from '@trueframe/api';
 import { createContext, use } from 'react';
 
@@ -40,6 +40,17 @@ export interface Overview {
     name?: string;
     verdict: string;
     pictures: Pictures | null;
+  }[];
+  /** States that were compared one by one, inside of a workflow. */
+  checks: {
+    runId: string;
+    nodeId: string;
+    kind: AgentCheck['kind'];
+    name: string;
+    of: string | null;
+    result: AgentCheck['result'];
+    pictures: Pictures | null;
+    at: string;
   }[];
   /** Those that have Trueframe open in this project. */
   agents: { id: string; client: string | null }[];

@@ -1,14 +1,24 @@
 import type { AgentCheck, AgentView, CheckItem } from '@trueframe/agent-workflows';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { artifactUrl, go, href, type ApiError } from '../api.ts';
+import { artifactUrl, go, href, useAction, type ApiError } from '../api.ts';
 import { Button, Disclosure, LinkButton } from '../controls.tsx';
-import { FixAll, FixOne, FixState, inCheck, isOf, leftIn, type Fixes } from '../fix.tsx';
+import {
+  FixAll,
+  FixOne,
+  FixState,
+  inCheck,
+  isOf,
+  leftIn,
+  startCompare,
+  type CompareRequest,
+  type Fixes,
+} from '../fix.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Dialog } from '../overlay.tsx';
 import { AGENT_STAGES, clientName, moodOf, useProject, verdictOf } from '../overview-data.ts';
-import { remove } from '../remove.tsx';
-import { Card, Empty, Notice, Page, Pair, Path, Problem, shortPath, Status, useNow, When } from '../ui.tsx';
+import { remove, RemoveButton } from '../remove.tsx';
+import { Card, Empty, Fold, Notice, Page, Pair, Path, Problem, shortPath, Status, useNow, When } from '../ui.tsx';
 import { AgentState } from './overview.tsx';
 import { Log, Steps, type Run } from './runs.tsx';
 
@@ -31,6 +41,19 @@ export function AgentRun({
   const who = clientName(a.client);
   const project = String(r.input['project'] ?? '');
   const title = a.title ?? 'A Figma link';
+  const act = useAction();
+  /** Set where somebody asked for this in the dashboard, and nothing is changed. */
+  const asked = r.fixOf?.does === 'compare' ? (r.input['ask'] as Omit<CompareRequest, 'design'>) : null;
+  const request = asked && { design: String(r.input['design']), ...asked };
+  const going = !!r.fixOf && !r.fixOf.interrupted && ['queued', 'running'].includes(r.fixOf.status);
+  const again = () =>
+    void act.run(async () => {
+      const next = await startCompare(request!, r.fixer!);
+      if (next) go('runs', next);
+    });
+  const states = <States a={a} run={r.runId} fixes={r} working={mood === 'working'} />;
+  const about = <About a={a} who={who} working={mood === 'working'} given={!!r.fixOf && !asked} />;
+  const chose = a.chosen.length > 0 || !!a.said.located;
   return (
     <Page
       title={title}
@@ -59,46 +82,94 @@ export function AgentRun({
         </>
       }
       actions={
-        <Button
-          kind="ghost"
-          icon="trash"
-          tip="Delete this workflow"
-          onClick={() => remove({ kind: 'run', id: r.runId, name: title, live: false }, () => go('runs'))}
-        />
+        <>
+          <Button
+            kind="ghost"
+            icon="trash"
+            tip="Delete this workflow"
+            onClick={() => remove({ kind: 'run', id: r.runId, name: title, live: going }, () => go('runs'))}
+          />
+          {request && !going && (
+            <>
+              <LinkButton href={href('runs', 'new', { d: request.design, u: request.url, a: request.about ?? null })}>
+                Change
+              </LinkButton>
+              {r.fixer && (
+                <Button kind="primary" icon="refresh" busy={act.busy} onClick={again}>
+                  Compare again
+                </Button>
+              )}
+            </>
+          )}
+        </>
       }
     >
       <Problem error={error} retry={reload} />
-      <Steps stage={a.stage} status={r.status} live={mood === 'working'} of={AGENT_STAGES} />
-      {r.fixOf && <FixState of={[r.fixOf]} source={r.fixOf.source} />}
+      <Problem error={act.error} />
+      {/* The way there matters while it is walked. */}
+      {mood === 'working' && !asked && <Steps stage={a.stage} status={r.status} live of={AGENT_STAGES} />}
       {/* One that was started here says itself what it does, and what came of it. */}
-      {!r.fixOf && <Now a={a} who={who} mood={mood} at={r.updatedAt} />}
+      {r.fixOf && !(asked && mood === 'done') ? (
+        <FixState of={[r.fixOf]} source={asked ? '' : r.fixOf.source} />
+      ) : asked ? (
+        <Outcome a={a} />
+      ) : (
+        <Now a={a} who={who} mood={mood} at={r.updatedAt} />
+      )}
+      {r.fixOf?.note && (
+        <Notice>
+          <strong>Another model is used</strong>
+          <span dir="auto">{r.fixOf.note}</span>
+        </Notice>
+      )}
       <FixState of={r.fixes} />
-      <div className="columns uneven">
-        <div>
-          <About a={a} who={who} working={mood === 'working'} given={!!r.fixOf} />
-          <States a={a} run={r.runId} fixes={r} working={mood === 'working'} />
-          <Log events={r.events} live={mood === 'working'} />
-        </div>
-        <div>
-          <Where a={a} who={who} />
-          <Files a={a} working={mood === 'working'} />
-          {!!a.about?.notes.length && (
-            <Card title="Written beside the design">
-              <ul className="notes">
-                {a.about.notes.map((n) => (
-                  <li key={n} dir="auto">
-                    {n}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-        </div>
-      </div>
+      {a.checks.length > 0 ? states : about}
+      {a.checks.length > 0 ? about : states}
+      {!asked && a.files.length > 0 && <Files a={a} />}
+      {chose && <Where a={a} who={who} />}
+      {!chose && a.places.length > 0 && (
+        <Fold title="Files that may be meant" count={a.places.length}>
+          <Places a={a} />
+        </Fold>
+      )}
+      {!!a.about?.notes.length && (
+        <Fold title="Written beside the design" count={a.about.notes.length}>
+          <ul className="notes">
+            {a.about.notes.map((n) => (
+              <li key={n} dir="auto">
+                {n}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
+      <Log events={r.events} live={mood === 'working'} open={false} />
     </Page>
   );
 }
 
+/** What came of a comparison that somebody asked for: what was measured first, then the words of the agent. */
+function Outcome({ a }: { a: AgentView }) {
+  const n = (x: AgentCheck['result']) => a.checks.filter((c) => c.result === x).length;
+  const all = many(a.checks.length, 'comparison');
+  const [tone, says] = !a.checks.length
+    ? (['warn', 'Nothing could be compared'] as const)
+    : n('differs')
+      ? (['warn', `${n('differs')} of ${all} ${n('differs') === 1 ? 'differs' : 'differ'} from the design`] as const)
+      : n('look')
+        ? (['warn', `No certain difference, but ${many(n('look'), 'comparison')} to look at`] as const)
+        : (['good', a.checks.length === 1 ? 'The page matches the design' : `All ${all} match the design`] as const);
+  return (
+    <Notice tone={tone}>
+      <strong>{says}</strong>
+      {a.said.done && (
+        <span className="outcome-said" dir="auto">
+          {a.said.done}
+        </span>
+      )}
+    </Notice>
+  );
+}
 /** Counts up while something runs. */
 function Elapsed({ since }: { since: string }) {
   const [now, set] = useState(() => Date.now());
@@ -227,22 +298,10 @@ function About({
             {working ? `${who} has not said yet what it understood.` : `${who} did not say what it understood.`}
           </p>
         )}
-        <dl className="facts">
-          <div>
-            <dt>In Figma</dt>
-            <dd dir="auto">{a.designs[0]!.name}</dd>
-          </div>
-          <div>
-            <dt>Read as</dt>
-            <dd data-tip={about.why}>{KIND[about.kind]}</dd>
-          </div>
-          {a.states.length > 1 && (
-            <div>
-              <dt>States</dt>
-              <dd>{a.states.length}</dd>
-            </div>
-          )}
-        </dl>
+        <p className="soft">
+          <span data-tip={about.why}>{KIND[about.kind]}</span>
+          {a.states.length > 1 && `, in ${a.states.length} states`}
+        </p>
       </div>
     </section>
   );
@@ -264,7 +323,7 @@ function States({ a, run, fixes, working }: { a: AgentView; run: string; fixes: 
   return (
     <Card
       flush
-      title={a.states.length > 1 ? 'States' : 'Check'}
+      title={a.states.length > 1 ? 'States' : 'Comparison'}
       actions={
         v && (
           <>
@@ -282,12 +341,12 @@ function States({ a, run, fixes, working }: { a: AgentView; run: string; fixes: 
               {a.checks
                 .filter((c) => c.nodeId === s.nodeId)
                 .map((c, i) => (
-                  <Check
+                  <Compared
                     key={c.kind}
                     c={c}
                     run={run}
                     fixes={fixes}
-                    label={i ? null : s.label}
+                    title={i ? `${s.label} · ${WHAT[c.kind]}` : s.label}
                     filesAt={a.filesAt}
                     onShow={() => show(c)}
                   />
@@ -326,72 +385,99 @@ function States({ a, run, fixes, working }: { a: AgentView; run: string; fixes: 
           }
         >
           <Pair of={now.pictures} name={now.label} />
+          {now.element && (
+            <p className="soft found-with">
+              Compared with <code>{now.element}</code>
+            </p>
+          )}
           <Differences c={now} run={run} fixes={fixes} all />
         </Dialog>
       )}
     </Card>
   );
 }
-function Check({
+/** One state of the design beside what the page shows, and what differs between the two. */
+export function Compared({
   c,
   run,
   fixes,
-  label,
-  filesAt,
+  filesAt = null,
+  title,
+  fixed = false,
   onShow,
 }: {
   c: AgentCheck;
   run: string;
   fixes: Fixes;
-  label: string | null;
-  filesAt: string | null;
+  /** When code was changed last. */
+  filesAt?: string | null;
+  title: string;
+  /** It is still being worked on, so nothing can be taken out. */
+  fixed?: boolean;
   onShow: () => void;
 }) {
-  const stale = filesAt !== null && c.at < filesAt;
   const n = c.open.length + c.more;
   return (
-    <div className="work-state">
-      {c.pictures ? (
-        <button type="button" className="work-twin" aria-label={`Pictures of ${c.label}`} onClick={onShow}>
-          <img src={artifactUrl(c.pictures.reference)} alt="" loading="lazy" />
-          <img src={artifactUrl(c.pictures.actual)} alt="" loading="lazy" />
-        </button>
-      ) : (
-        <span className="work-twin none">
-          <Icon name={c.kind === 'behaviour' ? 'hotspot' : 'image'} />
-        </span>
-      )}
-      <div>
-        <header>
-          <strong dir="auto">{label ?? WHAT[c.kind]}</strong>
+    <div className="found">
+      <header>
+        <strong dir="auto">{title}</strong>
+        <span className="actions">
           <Status
             value={c.result}
             label={c.result === 'matches' ? 'matches' : c.result === 'differs' ? many(n, 'difference') : 'to look at'}
           />
-        </header>
-        <p className="soft">
-          {[
-            label && c.kind !== 'component' && WHAT[c.kind],
-            c.of ? `${c.passed} of ${c.of} checks passed` : null,
-            c.history.length > 1 && `${c.history.join(' → ')} open in ${c.history.length} checks`,
-          ]
-            .filter(Boolean)
-            .map((t) => (
-              <span key={String(t)}>{t}</span>
-            ))}
-          <When at={c.at} />
+          {!fixed && (
+            <RemoveButton
+              tip="Delete this comparison"
+              onClick={() => remove({ kind: 'check', id: run, node: c.nodeId, check: c.kind, name: title })}
+            />
+          )}
+        </span>
+      </header>
+      {c.pictures && (
+        <button type="button" className="found-pair" aria-label={`Pictures of ${c.label}, larger`} onClick={onShow}>
+          <span>
+            <img src={artifactUrl(c.pictures.reference)} alt={`${c.label} in Figma`} loading="lazy" onLoad={atMost} />
+            <em>Figma</em>
+          </span>
+          <span>
+            <img
+              src={artifactUrl(c.pictures.actual)}
+              alt={`${c.label} in the browser`}
+              loading="lazy"
+              onLoad={atMost}
+            />
+            <em>Browser</em>
+          </span>
+        </button>
+      )}
+      <p className="soft">
+        {[
+          c.of ? `${c.passed} of ${c.of} checks passed` : null,
+          c.history.length > 1 && `${c.history.join(' → ')} open in ${c.history.length} checks`,
+        ]
+          .filter(Boolean)
+          .map((t) => (
+            <span key={String(t)}>{t}</span>
+          ))}
+        <When at={c.at} />
+      </p>
+      {filesAt !== null && c.at < filesAt && (
+        <p className="work-stale-note">
+          <Icon name="refresh" size={14} />
+          Files changed since this check
         </p>
-        {stale && (
-          <p className="work-stale-note">
-            <Icon name="refresh" size={14} />
-            Files changed since this check
-          </p>
-        )}
-        <Differences c={c} run={run} fixes={fixes} />
-      </div>
+      )}
+      <Differences c={c} run={run} fixes={fixes} />
     </div>
   );
 }
+/** A small thing is shown larger, but not so large that it turns into a blur: an icon of 24 px does not fill the box. */
+const atMost = (e: SyntheticEvent<HTMLImageElement>) => {
+  const i = e.currentTarget;
+  i.style.maxWidth = `${i.naturalWidth * 1.5}px`;
+  i.style.maxHeight = `${i.naturalHeight * 1.5}px`;
+};
 /**
  * Everything that a check found: what differs for certain, and what is only worth a look. Each can be given to an agent
  * by itself.
@@ -477,8 +563,9 @@ function Found({
             <span dir="auto">
               <b>{o.name}</b> {o.property}
             </span>
-            <span dir="auto">{o.design || 'Not there'}</span>
-            <span dir="auto">{o.page || 'Not there'}</span>
+            {/* Pixels can differ without a value on either side. */}
+            <span dir="auto">{o.design || (o.page ? 'Not there' : '–')}</span>
+            <span dir="auto">{o.page || (o.design ? 'Not there' : '–')}</span>
             <div>
               <FixOne
                 of={fixes}
@@ -502,22 +589,27 @@ function Found({
 }
 
 const rel = (f: string) => <Path of={f} />;
-function Where({ a, who }: { a: AgentView; who: string }) {
+/** Files that a search found, and nobody chose. */
+function Places({ a }: { a: AgentView }) {
   const changed = new Set(a.files.map((f) => f.path));
-  const rest = a.places.filter((p) => !a.chosen.includes(p.file));
-  const found = (
+  return (
     <ul className="work-places">
-      {rest.map((p) => (
-        <li key={p.file}>
-          <div>
-            <span className="work-path">{rel(p.file)}</span>
-            {changed.has(p.file) && <Status value="kept" label="changed" />}
-          </div>
-          <small>{p.evidence.slice(0, 2).join(' · ')}</small>
-        </li>
-      ))}
+      {a.places
+        .filter((p) => !a.chosen.includes(p.file))
+        .map((p) => (
+          <li key={p.file}>
+            <div>
+              <span className="work-path">{rel(p.file)}</span>
+              {changed.has(p.file) && <Status value="kept" label="changed" />}
+            </div>
+            <small>{p.evidence.slice(0, 2).join(' · ')}</small>
+          </li>
+        ))}
     </ul>
   );
+}
+function Where({ a, who }: { a: AgentView; who: string }) {
+  const rest = a.places.filter((p) => !a.chosen.includes(p.file));
   return (
     <Card title="Where it belongs">
       {a.said.located && <Said who={who}>{a.said.located}</Said>}
@@ -531,18 +623,11 @@ function Where({ a, who }: { a: AgentView; who: string }) {
           ))}
         </ul>
       )}
-      {!a.chosen.length && !rest.length && !a.said.located && <Empty>Not looked for yet.</Empty>}
-      {rest.length > 0 &&
-        (a.chosen.length ? (
-          <Disclosure small title={`${rest.length} other ${rest.length === 1 ? 'file' : 'files'} that came up`}>
-            {found}
-          </Disclosure>
-        ) : (
-          <>
-            <p className="soft">Found by names, texts and recent work. {who} decides which it is.</p>
-            {found}
-          </>
-        ))}
+      {rest.length > 0 && (
+        <Disclosure small title={`${rest.length} other ${rest.length === 1 ? 'file' : 'files'} that came up`}>
+          <Places a={a} />
+        </Disclosure>
+      )}
     </Card>
   );
 }
@@ -552,36 +637,31 @@ const CHANGE: Record<AgentView['files'][number]['change'], [IconName, string]> =
   changed: ['changed', 'Changed'],
   deleted: ['deleted', 'Deleted'],
 };
-function Files({ a, working }: { a: AgentView; working: boolean }) {
+function Files({ a }: { a: AgentView }) {
   return (
     <Card
-      title={<>Changed files {a.files.length > 0 && <em className="count quiet">{a.files.length + a.moreFiles}</em>}</>}
-    >
-      {a.files.length ? (
+      title={
         <>
-          <ul className="work-changed">
-            {a.files.map((f) => (
-              <li key={f.path} className={f.change}>
-                <span data-tip={CHANGE[f.change][1]}>
-                  <Icon name={CHANGE[f.change][0]} size={14} />
-                </span>
-                <span className="work-path">{rel(f.path)}</span>
-                {f.added !== null && (
-                  <span className="work-lines" aria-label={`${f.added} lines added, ${f.removed} removed`}>
-                    {f.change !== 'deleted' && <b>+{f.added}</b>} {f.change !== 'added' && <i>−{f.removed}</i>}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {a.moreFiles > 0 && <p className="soft">And {a.moreFiles} more.</p>}
-          <p className="field-hint">
-            Everything that is different in the project since this began, whoever changed it.
-          </p>
+          Changed files <em className="count quiet">{a.files.length + a.moreFiles}</em>
         </>
-      ) : (
-        <Empty>{working ? 'No file changed yet.' : 'No file changed.'}</Empty>
-      )}
+      }
+    >
+      <ul className="work-changed">
+        {a.files.map((f) => (
+          <li key={f.path} className={f.change}>
+            <span data-tip={CHANGE[f.change][1]}>
+              <Icon name={CHANGE[f.change][0]} size={14} />
+            </span>
+            <span className="work-path">{rel(f.path)}</span>
+            {f.added !== null && (
+              <span className="work-lines" aria-label={`${f.added} lines added, ${f.removed} removed`}>
+                {f.change !== 'deleted' && <b>+{f.added}</b>} {f.change !== 'added' && <i>−{f.removed}</i>}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {a.moreFiles > 0 && <p className="soft">And {a.moreFiles} more.</p>}
     </Card>
   );
 }

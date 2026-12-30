@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DATA_FOLDER as DATA, forgetProject, knownProjects } from './home.ts';
-import { designOf, type RunView } from '@trueframe/agent-workflows';
+import { describeRun, designOf, dropCheck, type AgentCheck, type RunView } from '@trueframe/agent-workflows';
 import { snapshotsOf } from '@trueframe/figma-plugin-bridge';
 import { parseFigmaUrl } from '@trueframe/figma-rest';
 import { TrueframeError } from '@trueframe/shared-types';
@@ -25,6 +25,39 @@ export function aboutRun({ store }: Pick<Parts, 'store'>, id: string, view: RunV
   const made = store.listArtifacts(store.getRun(id).sessionId);
   const own = new Set(made.map((a) => a.id));
   return { comparisons: made.filter((a) => a.kind === 'report' || a.kind === 'component-check').length, files: view.component?.files ?? view.agent?.files.map((f) => f.path) ?? [], undoable: view.undo.length > 0, baselines: store.listBaselines().filter((b) => own.has(b.artifactId)).length, agent: view.agent && { connected: view.agent.connected && !view.agent.done } };
+}
+
+/** Deletes these, except what another comparison or workflow still shows. */
+function deleteUnused(store: Store, ids: string[], always?: string): Deleted {
+  const mine = new Set(ids.filter((id) => store.hasArtifact(id)));
+  const made = [...mine].map((id) => store.getArtifact(id));
+  const designs = new Set(made.map((a) => a.meta['designId']).filter(Boolean));
+  const sessions = new Set(made.map((a) => a.sessionId).filter(Boolean));
+  const others = ['report', 'component-check'].flatMap((k) => store.recentArtifacts(k, 100_000)).filter((a) => !mine.has(a.id) && (designs.has(a.meta['designId']) || (a.sessionId && sessions.has(a.sessionId))));
+  const used = new Set([...others.flatMap(shownBy), ...(JSON.stringify(store.listRuns(100_000).map((r) => r.state)).match(/art_[0-9a-f-]{36}/g) ?? [])]);
+  // What is deleted by name goes, also where a workflow still names it.
+  return store.deleteArtifacts([...mine].filter((id) => !used.has(id) || id === always));
+}
+/** Deletes one comparison of a whole frame, with its pictures. */
+export async function deleteReport({ store, workflows, fixes }: Parts & Pick<Platform, 'fixes'>, id: string): Promise<Deleted> {
+  const a = store.getArtifact(id);
+  if (a.kind !== 'report') throw new TrueframeError('not_a_report', `${a.id} is a ${a.kind}`);
+  const runs = store.listRuns(100_000).filter((r) => JSON.stringify(r.state).includes(id));
+  if (runs.some((r) => workflows.isActive(r))) throw new TrueframeError('comparison_in_use', 'A workflow is working with this comparison', 'Wait for it or stop it, then delete the comparison.');
+  await fixes.leaveReport(id);
+  const pictures = shownBy(a);
+  for (const r of runs) for (const c of describeRun(store, r.id, { brief: true }).agent?.checks ?? []) if (c.reportId === id) dropCheck(store, r.id, c.nodeId, c.kind);
+  return deleteUnused(store, [id, ...pictures], id);
+}
+/** Deletes what one state of a design was compared with, and leaves the rest of the workflow. */
+export function deleteCheck({ store, workflows }: Parts, runId: string, node: string, kind: AgentCheck['kind']): Deleted {
+  const run = store.getRun(runId);
+  if (workflows.isActive(run)) throw new TrueframeError('comparison_in_use', 'The workflow is still working', 'Wait for it, then delete the comparison.');
+  const c = dropCheck(store, runId, node, kind);
+  const pictures = c.pictures ? [c.pictures.reference, c.pictures.actual] : [];
+  // What it measured is a record of its own, which names its pictures.
+  const records = c.pictures ? store.recentArtifacts('component-check', 100_000).filter((a) => a.meta['nodeId'] === node && shownBy(a).includes(c.pictures!.actual)) : [];
+  return deleteUnused(store, [...new Set([...(c.reportId ? [c.reportId] : []), ...records.map((a) => a.id), ...records.flatMap(shownBy), ...pictures])]);
 }
 
 /** Everything that was made from a design. */

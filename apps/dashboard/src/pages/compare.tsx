@@ -10,6 +10,7 @@ import { FixAll, FixOne, FixState, leftOf, type Fixes } from '../fix.tsx';
 import { Icon } from '../icons.tsx';
 import { ask, Dialog, toast } from '../overlay.tsx';
 import { useOverview } from '../overview-data.ts';
+import { remove } from '../remove.tsx';
 import { compareRegion, pixelAt, Stage, usePixels, type Box } from '../stage.tsx';
 import {
   Card,
@@ -26,6 +27,7 @@ import {
   Swatch,
   When,
 } from '../ui.tsx';
+import { comparisonsOf } from './overview.tsx';
 
 type Report = FrameReport & Fixes & { reportId: string; sessionId: string | null; iterations: Iteration[] };
 const VIEWS = [
@@ -65,23 +67,17 @@ export function ComparePage({ route }: { route: Route }) {
 function Reports() {
   const { data, error, reload } = useOverview();
   const baselines = useLoad('baselines', () => get<Baseline[]>('/api/baselines'), { live: ['baselines'] });
+  const all = data ? comparisonsOf(data) : [];
   return (
     <Page title="Comparisons">
       <Problem error={error} retry={reload} />
       {!data ? (
         !error && <Loading />
-      ) : data.tests.length ? (
+      ) : all.length ? (
         <Card title="Recent">
           <ul className="results">
-            {data.tests.map((t) => (
-              <Result
-                key={t.reportId}
-                href={href('compare', t.reportId)}
-                name={t.name ?? `Node ${t.nodeId}`}
-                verdict={t.verdict}
-                pictures={t.pictures}
-                at={t.createdAt}
-              />
+            {all.map((c) => (
+              <Result key={c.key} {...c.shown} onRemove={c.remove} />
             ))}
           </ul>
         </Card>
@@ -301,9 +297,19 @@ function Comparison({ id, route }: { id: string; route: Route }) {
         </>
       }
       actions={
-        <LinkButton icon="design" href={href('design', null, { d: r.design.id, n: node })}>
-          Open in design
-        </LinkButton>
+        <>
+          <Button
+            kind="ghost"
+            icon="trash"
+            tip="Delete this comparison"
+            onClick={() =>
+              remove({ kind: 'report', id, name: r.design.name }, () => (run ? go('runs', run) : go('compare')))
+            }
+          />
+          <LinkButton icon="design" href={href('design', null, { d: r.design.id, n: node })}>
+            Open in design
+          </LinkButton>
+        </>
       }
     >
       <div className="panes compare">

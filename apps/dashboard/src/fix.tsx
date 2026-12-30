@@ -86,6 +86,36 @@ async function start(about: FixRequest, fixer: string | null): Promise<void> {
   }
 }
 
+const COMPARES = 'compare.known';
+export interface CompareRequest {
+  design: string;
+  url: string;
+  about?: string | null | undefined;
+  device?: 'phone' | 'desktop' | null | undefined;
+  selector?: string | null | undefined;
+}
+/** Lets an agent compare a link with a page. The workflow it can be watched in, or nothing if the person said no. */
+export async function startCompare(r: CompareRequest, agent: string): Promise<string | null> {
+  if (!localStorage.getItem(COMPARES)) {
+    const yes = await ask({
+      title: `Let ${agent} compare?`,
+      action: 'Start',
+      body: (
+        <>
+          <p>
+            This starts {agent} on this computer, with your own account. It reads the design and your code, opens the
+            page, and compares the pictures of both. You can watch it here.
+          </p>
+          <p>It changes no file and cannot run commands. You are asked this once.</p>
+        </>
+      ),
+    });
+    if (!yes) return null;
+    localStorage.setItem(COMPARES, 'yes');
+  }
+  return (await post<FixView>('/api/compare', r)).runId;
+}
+
 /** For an agent that somebody starts by themselves. Stands once in the page. */
 export function FixRequestText() {
   const r = request.use();
@@ -237,6 +267,10 @@ function result(f: FixView): { tone: 'good' | 'warn' | 'bad'; says: string } {
   const n = (o: Item['outcome']) => f.items.filter((i) => i.outcome === o).length;
   const [gone, open, unchecked] = [n('gone'), n('open'), n('unchecked')];
   const all = f.items.length;
+  if (f.does === 'compare')
+    return f.status === 'failed'
+      ? { tone: 'bad', says: 'Claude Code could not finish the comparison' }
+      : { tone: 'warn', says: 'The comparison was stopped' };
   const measured =
     gone === all
       ? all === 1
@@ -296,14 +330,20 @@ export function FixState({
   const shown = active.length ? active : of.slice(0, 1);
   return shown.map((f) => {
     const n = many(f.items.length, 'difference');
+    const [waits, works] =
+      f.does === 'compare'
+        ? ['The comparison is waiting', 'Claude Code is comparing the design with the page']
+        : [`${n} waiting to be fixed`, `Claude Code is fixing ${n}`];
     if (running(f))
       return (
         <div className="work-now fixing" role="status" key={f.id}>
           {f.status === 'queued' ? <Icon name="pause" /> : <i className="spin" />}
           <div>
-            <strong>{f.status === 'queued' ? `${n} waiting to be fixed` : `Claude Code is fixing ${n}`}</strong>
+            <strong>{f.status === 'queued' ? waits : works}</strong>
             <span dir="auto">
-              {f.status === 'queued' ? 'Another fix is running. This one is next.' : (f.doing ?? 'Thinking')}
+              {f.status === 'queued'
+                ? 'Claude Code is still busy with something else. This is next.'
+                : (f.doing ?? 'Thinking')}
             </span>
           </div>
           <div className="actions">

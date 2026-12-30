@@ -72,7 +72,10 @@ interface AgentState {
   /** The calls that run right now. */
   now: { does: string; since: string }[];
   failed: { did: string; message: string; at: string } | null;
+  /** Checks that a person deleted. Only a newer one of the same state is shown again. */
+  dropped?: Dropped[];
 }
+export interface Dropped { nodeId: string; kind: AgentCheck['kind']; at: string }
 interface Work { id: string; root: string; stage: AgentStage; done: boolean; state: AgentState; since: Promise<Since | null>; /** Files are looked at one batch after the other, beside the calls, which must not wait for git. */ looking: Promise<unknown>; unwatch: (() => void) | undefined }
 
 /** A call that runs, and the stage it came from. */
@@ -166,9 +169,12 @@ export class AgentWork {
     if (this.#work) this.#stop(this.#work);
     const state = run.state as unknown as AgentState;
     const root = String(run.input['project'] ?? '');
-    this.#work = { id: run.id, root, looking: Promise.resolve(), stage: run.stage as AgentStage, done: run.status === 'completed', state: { ...state, agent: who.id, owner: who.owner, now: [] }, since: !root ? Promise.resolve(null) : fresh ? Since.start(root).catch(() => null) : Promise.resolve(Since.from(root, state.head, state.dirty)), unwatch: undefined };
+    const w: Work = { id: run.id, root, looking: Promise.resolve(), stage: run.stage as AgentStage, done: run.status === 'completed', state: { ...state, agent: who.id, owner: who.owner, now: [] }, since: !root ? Promise.resolve(null) : fresh ? Since.start(root).then((s) => { this.#from(w, s); return s; }, () => null) : Promise.resolve(Since.from(root, state.head, state.dirty)), unwatch: undefined };
+    this.#work = w;
     if (!this.#work.done) { this.#save(); this.#follow(this.#work); }
   }
+  /** How the project was when the work began, for a server that takes over. */
+  #from({ state }: Work, s: Since): void { state.head = s.head; state.dirty = s.dirty.slice(0, 500); }
   /** What it was started for is known before its first call, so that whoever asked for it sees it begin. */
   #toFix(id: string): void {
     const { store } = this.#d;
@@ -261,6 +267,9 @@ export class AgentWork {
   }
   #save(status?: 'completed' | 'running'): void {
     const w = this.#work!;
+    // Deleted in the dashboard, which is another process.
+    const dropped = (this.#d.store.getRun(w.id).state as Partial<AgentState>).dropped;
+    if (dropped?.length) { w.state.dropped = dropped; w.state.checks = w.state.checks.filter((c) => !isDropped(dropped, c)); }
     this.#d.store.updateRun(w.id, { stage: w.stage, state: w.state as unknown as Json, ...(status ? { status } : {}) });
   }
   #log(w: Work, kind: string, message: string, data?: Json): void { this.#d.store.addEvent({ runId: w.id, stage: w.stage, kind, message, ...(data ? { data } : {}) }); }
@@ -270,6 +279,8 @@ export class AgentWork {
   async #workFor(name: string, a: Json): Promise<Work | undefined> {
     const w = this.#here(true);
     const key = keyOf(a['design']);
+    // One that was started for something works on nothing else, whatever it reads on the way.
+    if (w && this.#who!.fix) { if (w.done && key) this.#reopen(w); return w; }
     // A call without a design, such as reading the rules of the project, is for what is being done.
     if (!key) return w;
     const nodeId = typeof a['nodeId'] === 'string' ? normalizeNodeId(a['nodeId']) : key.nodeId;
@@ -293,10 +304,7 @@ export class AgentWork {
     const who = this.#who!;
     const root = this.#d.root(project);
     const session = store.createSession({ goal: 'Work on a design with an agent', design, project: root });
-    const state: AgentState = {
-      owner: who.owner, agent: who.id, client: who.client(), title: null, designId: null, nodeId, designs: [{ designId: design, fileKey, nodeId, name: '' }], about: null, states: [], said: {}, chosen: [], places: [],
-      files: [], moreFiles: 0, filesAt: null, head: null, dirty: [], checks: [], now: [], failed: null,
-    };
+    const state = begun({ owner: who.owner, agent: who.id, client: who.client() }, design, fileKey, nodeId);
     const { id } = store.createRun(session.id, { mode: 'agent', design, nodeId, project: root ?? '', ...(fix ? { fix } : {}) });
     const w: Work = { id, root: root ?? '', stage: 'understand', done: false, state, since: Promise.resolve(null), looking: Promise.resolve(), unwatch: undefined };
     this.#work = w;
@@ -304,7 +312,7 @@ export class AgentWork {
     this.#log(w, 'info', 'Stage: understand');
     this.#log(w, 'info', fix ? 'Started from the dashboard, to correct differences' : 'Started on a Figma link', { design, agent: who.client() });
     if (root) {
-      w.since = Since.start(root).then((s) => { state.head = s.head; state.dirty = s.dirty.slice(0, 500); void this.#next(() => { if (this.#here() === w) this.#save(); }); return s; }, (e: Error) => { this.#log(w, 'warning', `Changes in the project cannot be followed: ${e.message}`); return null; });
+      w.since = Since.start(root).then((s) => { this.#from(w, s); void this.#next(() => { if (this.#here() === w) this.#save(); }); return s; }, (e: Error) => { this.#log(w, 'warning', `Changes in the project cannot be followed: ${e.message}`); return null; });
       this.#follow(w);
     }
     if (!fix) who.begins?.(id, root);
@@ -411,6 +419,12 @@ export class AgentWork {
       for (const m of list(v['leftOut'])) this.#log(w, 'info', `“${say(m['label'], 80)}” was not compared: ${say(m['why'], 300)}`);
       return;
     }
+    // One that lies deeper than what the link was read as. Its report knows what it is called.
+    if (label.startsWith('node ')) {
+      const r = reportOf(this.#d.store, isJson(v['report']) ? v['report']['id'] : v['reportId']);
+      const name = say(isJson(r?.['design']) ? r['design']['name'] : r?.['name'], 80);
+      if (name) label = `“${name}”`;
+    }
     this.#compared(w, kind, asked, label, kind === 'component' ? ofComponent(this.#whole(w, v)) : kind === 'frame' ? ofFrame(v, reportOf(this.#d.store, v['reportId'])) : ofBehaviour(v), a, at);
   }
   /** An answer is cut to what a model reads at once. Its report has all that was found. */
@@ -474,6 +488,46 @@ export class AgentWork {
     for (const f of back.slice(0, 20)) this.#log(w, 'file', `${f} is as it was before`);
     this.#save();
   }
+}
+
+const begun = (who: Pick<AgentState, 'owner' | 'agent' | 'client'>, design: string, fileKey: string, nodeId: string | null): AgentState => ({
+  ...who, title: null, designId: null, nodeId, designs: [{ designId: design, fileKey, nodeId, name: '' }], about: null, states: [], said: {}, chosen: [], places: [],
+  files: [], moreFiles: 0, filesAt: null, head: null, dirty: [], checks: [], now: [], failed: null,
+});
+const isDropped = (dropped: Dropped[] | undefined, c: Dropped) => !!dropped?.some((d) => d.nodeId === c.nodeId && d.kind === c.kind && c.at <= d.at);
+
+/** A comparison that a person asked for. Its workflow is there at once, before the agent that does it has started. */
+export interface Asked { url: string; about: string | null; device: 'phone' | 'desktop' | null; selector: string | null }
+export function beginAsked(store: Store, o: { design: string; project: string; ask: Asked }): string {
+  const key = keyOf(o.design);
+  if (!key?.nodeId) throw new TrueframeError('node_required', 'The design link does not name a frame', 'Select a frame in Figma and copy its link.');
+  const session = store.createSession({ goal: 'Compare a design with a page', design: o.design, project: o.project });
+  const { id } = store.createRun(session.id, { mode: 'agent', design: o.design, nodeId: key.nodeId, project: o.project, ask: o.ask });
+  store.updateRun(id, { stage: 'understand', state: begun({ owner: process.pid, agent: '', client: 'claude-code' }, o.design, key.fileKey, key.nodeId) as unknown as Json });
+  store.addEvent({ runId: id, stage: 'understand', kind: 'info', message: 'Stage: understand' });
+  store.addEvent({ runId: id, stage: 'understand', kind: 'info', message: 'Asked for in the dashboard', data: { ...o.ask } });
+  return id;
+}
+/** The agent of it is gone. What it said last stands for a report that it did not make. */
+export function endAsked(store: Store, id: string, o: { ok: boolean; said: string | null; error: string | null }): void {
+  const run = store.getRun(id);
+  const s = run.state as unknown as AgentState;
+  // Without a name, a server that is still closing writes nothing over this.
+  const state = { ...s, owner: 0, agent: '', now: [], ...(o.ok && !s.said.done && o.said ? { said: { ...s.said, done: o.said } } : {}) };
+  if (o.error) store.addEvent({ runId: id, stage: run.stage, kind: 'error', message: o.error });
+  store.updateRun(id, { state: state as unknown as Json, ...(o.ok ? { status: 'completed', stage: 'done' } : { status: 'failed', error: o.error ?? 'It was stopped' }) });
+}
+/** Takes one comparison out of a workflow, and says which pictures and reports were its own. */
+export function dropCheck(store: Store, id: string, nodeId: string, kind: AgentCheck['kind']): AgentCheck {
+  const run = store.getRun(id);
+  const agent = run.input['mode'] === 'agent';
+  const state = run.state as { checks?: AgentCheck[]; dropped?: Dropped[]; parts?: { checks: AgentCheck[]; states: { nodeId: string }[] } };
+  const all = (agent ? state.checks : state.parts?.checks) ?? [];
+  const c = all.find((x) => x.nodeId === nodeId && x.kind === kind);
+  if (!c) throw new TrueframeError('comparison_not_found', 'This comparison is not there any more');
+  const checks = all.filter((x) => x !== c);
+  store.updateRun(id, { state: agent ? { ...state, checks, dropped: [...(state.dropped ?? []).filter((d) => d.nodeId !== nodeId || d.kind !== kind), { nodeId, kind, at: c.at }] } : { ...state, parts: { ...state.parts!, checks, states: state.parts!.states.filter((s) => s.nodeId !== nodeId) } } });
+  return c;
 }
 
 /** Of a new file nothing was removed, and of a deleted one nothing is new. */
@@ -557,8 +611,10 @@ function ofBehaviour(v: Json): Found {
 
 export interface StateSummary { nodeId: string; label: string; /** The worst of its checks. `null`: it was not checked. */ result: AgentCheck['result'] | null; /** Files were changed after its last check. */ stale: boolean }
 /** How far each state of the design is. States that were only checked, and not listed by the design, count too. */
-function summary(s: Pick<AgentState, 'states' | 'checks' | 'filesAt'>): { states: StateSummary[]; result: AgentCheck['result'] | null } {
-  const all = new Map(s.states.map((x) => [x.nodeId, x.label]));
+function summary(s: Pick<AgentState, 'states' | 'checks' | 'filesAt' | 'dropped'>): { states: StateSummary[]; result: AgentCheck['result'] | null } {
+  const checked = new Set(s.checks.map((c) => c.nodeId));
+  // Whoever deletes a comparison does not want to hear that it is missing.
+  const all = new Map(s.states.filter((x) => checked.has(x.nodeId) || !s.dropped?.some((d) => d.nodeId === x.nodeId)).map((x) => [x.nodeId, x.label]));
   for (const c of s.checks) if (!all.has(c.nodeId)) all.set(c.nodeId, c.label);
   const worst = (r: (AgentCheck['result'] | null)[]) => (['differs', 'look', 'matches'] as const).find((x) => r.includes(x)) ?? null;
   // A sheet with everything on it is not checked itself, only what it shows.
@@ -572,12 +628,12 @@ function summary(s: Pick<AgentState, 'states' | 'checks' | 'filesAt'>): { states
 /** The work of an agent, for those who watch. `null` for a workflow that Trueframe runs itself. */
 export function agentView(run: Run) {
   if (run.input['mode'] !== 'agent') return null;
-  const { owner, agent: _, head: _h, dirty: _d, designId: _i, nodeId: _n, ...s } = run.state as unknown as AgentState;
+  const { owner, agent: _, head: _h, dirty: _d, designId: _i, nodeId: _n, dropped, ...s } = run.state as unknown as AgentState;
   return {
     ...s, stage: run.stage as AgentStage, done: run.status === 'completed',
     /** Whether the agent is still there. It may wait for its person. */
     connected: alive(owner) && Date.now() - Date.parse(run.updatedAt) < FORGOTTEN_MS,
-    ...summary(s),
+    ...summary({ ...s, ...(dropped ? { dropped } : {}) }),
   };
 }
 export type AgentView = NonNullable<ReturnType<typeof agentView>>;

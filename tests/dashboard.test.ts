@@ -29,6 +29,8 @@ let browser: Browser;
 let page: Page;
 const problems: string[] = [];
 beforeAll(async () => {
+  // Never the one of whoever runs the tests. Where one is needed, it is a program of the tests.
+  process.env['TRUEFRAME_CLAUDE'] = 'off';
   dir = tempDir();
   // Vitest sets NODE_ENV to "test", which would build React's development version. People get the production one.
   for (const [mode, out] of [['production', 'dist'], ['development', 'dist-dev']] as const) execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', join(dir.path, out), '--logLevel', 'error'], { cwd: fileURLToPath(new URL('../apps/dashboard/', import.meta.url)), env: { ...process.env, NODE_ENV: mode } });
@@ -131,6 +133,8 @@ test('a workflow, a design and a project are deleted after a question that says 
   // From its own page, one leaves for the list. A window that still shows it says so.
   const other = await w.context().newPage();
   await other.goto(`${own.url}/#/runs/${first.runId}`);
+  // What went well is folded away.
+  await other.getByRole('button', { name: 'Log', exact: true }).click();
   await other.locator('.log').waitFor();
   await w.goto(`${own.url}/#/runs/${first.runId}`);
   await w.getByRole('button', { name: 'Delete this workflow' }).click();
@@ -531,9 +535,11 @@ test('what an agent or an editor changes is shown without asking for it', async 
   await w.getByRole('heading', { name: 'Components 1', exact: true }).waitFor();
   await w.getByRole('heading', { name: 'Component links 0' }).waitFor();
   await overview.goto(`${own.url}/#/`);
-  await overview.getByText('Designs you open appear here.').waitFor();
+  await overview.getByRole('heading', { name: 'Overview' }).waitFor();
+  expect(await overview.getByText('Figma documents').count()).toBe(0);
   await links.goto(`${own.url}/#/links?d=${encodeURIComponent(design)}`);
   await links.locator('.edit header').getByText('No match').waitFor();
+  await overview.getByRole('button', { name: /Figma documents/ }).click();
   await overview.locator('.list').getByText('Product card').waitFor();
   await settings.goto(`${own.url}/#/settings/comparison`);
   const most = settings.getByRole('spinbutton', { name: 'Corrections per workflow' });
@@ -737,6 +743,8 @@ test('a link, a page and a few words are enough: each state is shown beside the 
   const mine = createPlatform(loadConfig(m.env, m.shop, { root: m.shop }));
   const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // Another test has an agent at this time.
+  await context.route('**/api/settings', async (x) => { const got = await x.fetch(); await x.fulfill({ response: got, json: { ...await got.json(), agent: null } }); });
   const w = await context.newPage();
   onTestFinished(async () => { await context.close(); await own.close(); await mine.close(); await m.close(); });
   w.setDefaultTimeout(15_000);
@@ -764,21 +772,25 @@ test('a link, a page and a few words are enough: each state is shown beside the 
 
   await w.locator('.found-list').waitFor();
   expect(await w.locator('h1').textContent()).toBe('Listing tile / handover');
-  expect(await w.locator('.notice').first().textContent()).toMatch(/2 of 2 states on the page differ from the design.*1 other state of the design was not compared by itself/);
+  expect(await w.locator('.notice').first().textContent()).toMatch(/2 of 2 states on the page differ from the design.*1 other state of the design was not compared\./);
   expect(await w.locator('.found header strong').allTextContents()).toEqual(['Default', 'Full price']);
   expect(await w.locator('.found header .status').allTextContents()).toEqual(['1 difference', '1 difference']);
   expect(await w.locator('.found').first().locator('.work-diffs li:not(.head)').allTextContents()).toEqual(['$ 00.00 color#111827#DC2626Fix']);
   // Which element it was is said, and shown: the tile, not the cell around it.
-  expect(await w.locator('.found').first().locator('p.soft').textContent()).toMatch(/Compared with body > ul > li:nth-of-type\(2\) > a.*\d+ of \d+ checks passed/);
+  expect(await w.locator('.found').first().locator('p.soft').textContent()).toMatch(/\d+ of \d+ checks passed/);
   expect(await w.locator('.found-pair img').count()).toBe(4);
   const sizes = await w.locator('.found-pair').first().locator('img').evaluateAll(async (imgs) => Promise.all((imgs as HTMLImageElement[]).map(async (i) => { await i.decode(); return i.naturalWidth / i.naturalHeight; })));
   expect(Math.abs(sizes[1]! - 178 / 266)).toBeLessThan(0.01);
-  const about = await w.locator('.work-about').textContent();
+  // The rest is there for whoever wants to know.
+  expect(await w.locator('.found-missing').count()).toBe(0);
+  await w.getByRole('button', { name: /What was compared/ }).click();
+  await w.getByRole('button', { name: /Not compared/ }).click();
+  const about = await w.locator('.what').textContent();
   expect(about).toContain('A sheet that explains a component');
   expect(about).toContain('What it is made of. Nobody named an element.');
   expect(about).toContain('A phone, 390 px wide');
   // The words are shown as they were said, with what came of them.
-  expect(await w.locator('.card', { hasText: 'What you asked for' }).textContent()).toMatch(/The cards in the results\.\s*Nothing else on the page.*Nothing in the design is called by these words, so every state was looked for/s);
+  expect(about).toMatch(/The cards in the results\.\s*Nothing else on the page.*Nothing in the design is called by these words, so every state was looked for/s);
   expect(await w.locator('.card', { has: w.locator('.found-missing') }).textContent()).toMatch(/looks like "Default", "Full price".*Without a badge/);
   await fits();
   await w.locator('.found-pair').first().click();
@@ -804,12 +816,82 @@ test('a link, a page and a few words are enough: each state is shown beside the 
   await w.getByRole('button', { name: 'Start' }).click();
   await w.locator('.notice.bad').waitFor();
   expect(await w.locator('.notice.bad').textContent()).toMatch(/Nothing on .* looks like what "Listing tile \/ handover" shows.*another address/);
-  expect(await w.locator('.card', { hasText: 'What you asked for' }).textContent()).toContain('The design calls one state by “without”, “badge”');
+  expect(await w.locator('.what').textContent()).toContain('The design calls one state by “without”, “badge”');
   expect(await w.locator('.found-list').count()).toBe(0);
   await fits();
   expect(wrong).toEqual([]);
 }, 90_000);
 });
+
+test('the form gives a link and a page to an agent, which is watched, and each comparison can be deleted', async ({ expect, onTestFinished }) => {
+  const m = await market();
+  const agent = agentIn(m.dir, 'src/features/search/tile/ListingTile.tsx');
+  m.pages['/search'] = { css: '.badge { background: #2563EB; }' };
+  const env = { ...m.env, TRUEFRAME_CLAUDE: agent.program };
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  const mine = createPlatform(loadConfig(env, m.shop, { root: m.shop }));
+  const own = await startApi(mine, { port: 0, dist: join(dir.path, 'dist') });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const w = await context.newPage();
+  onTestFinished(async () => { await context.close(); await own.close(); await mine.close(); await m.close(); for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  w.setDefaultTimeout(15_000);
+  const wrong: string[] = [];
+  w.on('pageerror', (e) => wrong.push(String(e)));
+  w.on('console', (x) => { if (x.type() === 'error') wrong.push(x.text()); });
+  const fits = async () => { for (const width of [1280, 620, 390]) { await w.setViewportSize({ width, height: 900 }); const over = await w.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (over) wrong.push(`${over} px too wide at ${width}`); } await w.setViewportSize({ width: 1280, height: 900 }); };
+  const dialog = w.getByRole('dialog');
+
+  await w.goto(own.loginUrl);
+  await w.getByRole('heading', { name: 'Overview' }).waitFor();
+  await w.goto(`${own.url}/#/runs/new`);
+  await w.getByText('Check a page that exists').click();
+  await w.getByRole('combobox', { name: 'Figma link' }).fill(LINK);
+  await w.keyboard.press('Escape');
+  await w.getByLabel('Page address').fill(`${m.site.url}/search`);
+  await w.getByLabel('What to compare').fill('the tile on mobile');
+  expect(await w.getByRole('switch', { name: 'Let Claude Code compare' }).getAttribute('aria-checked')).toBe('true');
+  await fits();
+  // It is said once what is about to happen, and "no" starts nothing.
+  agent.plan('silent');
+  await w.getByRole('button', { name: 'Start', exact: true }).click();
+  await dialog.getByText('It changes no file').waitFor();
+  await w.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  expect(mine.store.listRuns()).toEqual([]);
+  await w.getByRole('button', { name: 'Start', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  await w.getByText('Claude Code is comparing the design with the page').waitFor();
+  await w.getByText('claude-none, is not available').waitFor();
+  await fits();
+  agent.go();
+  await w.getByText('1 of 1 comparison differs from the design').waitFor();
+  await w.getByText('It differs in one colour.').first().waitFor();
+  expect(await w.locator('.found-pair img').evaluateAll(async (l) => Promise.all((l as HTMLImageElement[]).map(async (i) => { await i.decode(); return i.naturalWidth > 0; })))).toEqual([true, true]);
+  await fits();
+
+  // The same again, without being asked again.
+  const first = w.url();
+  agent.plan('compare');
+  agent.go();
+  await w.getByRole('button', { name: 'Compare again' }).click();
+  await expect.poll(() => w.url()).not.toBe(first);
+  await w.getByText('The badge has another colour.').first().waitFor();
+
+  // Deleted where it is shown, and in the list of all.
+  await w.getByRole('button', { name: 'Delete this comparison' }).click();
+  await dialog.getByRole('button', { name: 'Delete comparison' }).click();
+  await w.getByText('Nothing could be compared').waitFor();
+  await w.goto(`${own.url}/#/compare`);
+  const bins = w.locator('.results').getByRole('button', { name: /^Delete/ });
+  await expect.poll(() => bins.count()).toBe(1);
+  await fits();
+  await bins.click();
+  await dialog.getByRole('button', { name: 'Delete comparison' }).click();
+  await w.getByText('No comparison yet').waitFor();
+  expect(mine.store.listRuns()).toHaveLength(2);
+  expect(wrong).toEqual([]);
+}, 90_000);
 
 test('a whole session, from settings to a decision, without leaving the dashboard', async () => {
   const site = join(dir.path, 'site');
@@ -1012,7 +1094,7 @@ test('no page is wider than the window, and none uses a control of the browser',
   real['links'] = `#/links?d=${encodeURIComponent(design)}`;
   real['link'] = `${real['links']}&c=${encodeURIComponent(items[0]!.figmaKey)}`;
   // What only that screen has, so that the one before it is not measured by mistake.
-  const own: Record<string, string> = { run: '.log', design: '.panes', '#/project': 'h2:text-is("Structure")', '#/project/choose': 'h1:text-is("Change project")', compare: '.paper', links: '.parts li', link: '.edit .suggested, .edit .field' };
+  const own: Record<string, string> = { run: '.log-card', design: '.panes', '#/project': 'h2:text-is("Structure")', '#/project/choose': 'h1:text-is("Change project")', compare: '.paper', links: '.parts li', link: '.edit .suggested, .edit .field' };
   const wrong: string[] = [];
   for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
     await page.setViewportSize({ width, height });

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { connection, get, href, listen, signIn, useLoad, useRoute, type ApiError } from './api.ts';
 import { ChooseProject } from './choose.tsx';
 import { Button, LinkButton, Segmented } from './controls.tsx';
+import { embedded } from './editor.ts';
 import { FixRequestText } from './fix.tsx';
 import { Folders } from './folders.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -62,7 +63,9 @@ const THEMES: { value: Theme; label: string; icon: IconName }[] = [
   { value: 'light', label: 'Light theme', icon: 'sun' },
   { value: 'dark', label: 'Dark theme', icon: 'moon' },
 ];
-const saved = (): Theme => THEMES.find((t) => t.value === localStorage.getItem('theme'))?.value ?? 'system';
+/** An editor has a theme already, and no switch for another one. */
+const saved = (): Theme =>
+  (!embedded && THEMES.find((t) => t.value === localStorage.getItem('theme'))?.value) || 'system';
 const paint = (t: Theme) => {
   if (t === 'system') delete document.documentElement.dataset['theme'];
   else document.documentElement.dataset['theme'] = t;
@@ -136,10 +139,13 @@ function Shell() {
           Skip to the page
         </a>
         <div className="nav">
-          <a className="brand" href="#/" aria-label="Trueframe">
-            <img src="/icon.svg" alt="" width="20" height="20" />
-            <span>Trueframe</span>
-          </a>
+          {/* The tab of the editor says its name. */}
+          {!embedded && (
+            <a className="brand" href="#/" aria-label="Trueframe">
+              <img src="/icon.svg" alt="" width="20" height="20" />
+              <span>Trueframe</span>
+            </a>
+          )}
           {project && (
             <a className="which" href={href('project', 'choose')} data-tip={project.root}>
               <span className="cut">{project.name ?? shortPath(project.root)}</span>
@@ -167,17 +173,19 @@ function Shell() {
               </a>
             ))}
           </nav>
-          <Segmented
-            label="Theme"
-            iconOnly
-            options={THEMES}
-            value={theme}
-            onChange={(t) => {
-              setTheme(t);
-              localStorage.setItem('theme', t);
-              paint(t);
-            }}
-          />
+          {!embedded && (
+            <Segmented
+              label="Theme"
+              iconOnly
+              options={THEMES}
+              value={theme}
+              onChange={(t) => {
+                setTheme(t);
+                localStorage.setItem('theme', t);
+                paint(t);
+              }}
+            />
+          )}
         </div>
         <main id="main" tabIndex={-1}>
           {link === 'off' && (

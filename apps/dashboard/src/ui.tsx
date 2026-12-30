@@ -223,6 +223,7 @@ export const Result = ({
   pictures,
   at,
   extra,
+  onRemove,
 }: {
   href: string;
   name: string;
@@ -230,6 +231,8 @@ export const Result = ({
   pictures: Pictures | null | undefined;
   at: string;
   extra?: ReactNode;
+  /** For the button that deletes it. */
+  onRemove?: () => void;
 }) => (
   <li className="result">
     <Pair of={pictures} name={name} />
@@ -241,10 +244,51 @@ export const Result = ({
         <Status value={verdict} />
         {extra}
         <When at={at} />
+        {onRemove && (
+          <Button
+            kind="ghost"
+            small
+            icon="trash"
+            className="end"
+            tip="Delete this comparison"
+            aria-label={`Delete the comparison ${name}`}
+            onClick={onRemove}
+          />
+        )}
       </span>
     </div>
   </li>
 );
+
+/** What few people need, in one line until somebody asks for it. */
+export function Fold({
+  title,
+  count,
+  open = false,
+  className = '',
+  children,
+}: {
+  title: string;
+  count?: number;
+  open?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`card fold ${className}`}>
+      <Disclosure
+        open={open}
+        title={
+          <>
+            {title} {count !== undefined && <em className="count quiet">{count}</em>}
+          </>
+        }
+      >
+        {children}
+      </Disclosure>
+    </section>
+  );
+}
 
 const round = (v: unknown) => Math.round(Number(v) * 100) / 100;
 const plain = (v: unknown): string => {

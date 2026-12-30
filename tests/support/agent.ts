@@ -34,6 +34,21 @@ const o = JSON.parse(process.argv[process.argv.indexOf('--mcp-config') + 1]).mcp
 const c = new Client({ name: 'claude-code', version: '1' });
 await c.connect(new StdioClientTransport({ command: o.command, args: o.args, env: { ...process.env, ...o.env }, stderr: 'ignore' }));
 const call = async (name, args) => { const r = await c.callTool({ name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r; };
+if (plan === 'compare' || plan === 'silent') {
+  if (plan === 'silent') say({ type: 'system', subtype: 'model_fallback', trigger: 'model_not_found', original_model: 'claude-none', fallback_model: 'claude-some' });
+  // As a real one does: it reads on the way what lies around the link, also after it went on to the code.
+  await call('design_read_link', { design: data.design, picture: false });
+  await call('implementation_report_progress', { step: 'understood', says: 'The tile of the results.', title: 'Listing tile' });
+  await call('project_locate_design', { design: data.design });
+  await call('design_read_link', { design: 'https://www.figma.com/design/abcDEF1234567890/Market?node-id=60-1', picture: false });
+  uses('mcp__trueframe__visual_check_component', {});
+  await until('go');
+  await call('visual_check_component', { design: data.design, nodeId: '41:1', url: data.page, device: data.openAs ?? 'phone' });
+  if (plan === 'compare') await call('implementation_report_progress', { step: 'done', says: 'The badge has another colour.' });
+  await c.close();
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'It differs in one colour.' });
+  process.exit(0);
+}
 await call('implementation_report_progress', { step: 'located', says: 'It is the tile.', files: [data.project + '/${file}'] });
 uses('Edit', { file_path: data.project + '/${file}' });
 appendFileSync(data.project + '/${file}', '// ' + n + '\\n');
@@ -51,7 +66,7 @@ say({ type: 'result', subtype: 'success', is_error: false, result: 'Corrected th
   return {
     program,
     /** What it does the next time it is started. It then stops before it measures, until `go`. */
-    plan(what: 'fix' | 'late' | 'unmeasured' | 'wait' | 'fail' | 'crash') { rmSync(go, { force: true }); writeFileSync(join(at, 'plan'), what); },
+    plan(what: 'compare' | 'silent' | 'fix' | 'late' | 'unmeasured' | 'wait' | 'fail' | 'crash') { rmSync(go, { force: true }); writeFileSync(join(at, 'plan'), what); },
     go() { writeFileSync(go, ''); },
     asked: () => (existsSync(at) ? readdirSync(at) : []).filter((f) => f.startsWith('asked-')).sort().map((f) => JSON.parse(readFileSync(join(at, f), 'utf8')) as { args: string[]; cwd: string; prompt: string }),
   };

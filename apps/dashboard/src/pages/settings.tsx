@@ -37,6 +37,8 @@ export interface State {
     from: Record<'figmaToken' | 'anthropicApiKey', 'environment' | 'app' | 'person' | null>;
   };
   figmaUsage: FigmaUsage | null;
+  /** The agent that can be started here, if there is one. */
+  agent: string | null;
 }
 type Permission = Settings['permissions'][number];
 const PERMISSIONS: [Permission, string, string][] = [

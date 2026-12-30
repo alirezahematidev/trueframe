@@ -422,6 +422,8 @@ main { padding: 24px 28px 40px }
 .stats dt { color: var(--soft); font-size: 13px }
 .stats dd { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px }
+/* In a panel beside the code: two in a row, not one that fills it. */
+@media (max-width: 620px) { .results { grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 10px } }
 .result { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; transition: border-color .12s }
 .result:has(.cover:hover) { border-color: var(--edge); background: var(--sunken) }
 .result > div { padding: 10px 12px 12px; display: grid; gap: 6px }
@@ -862,6 +864,24 @@ button.work-twin:hover { border-color: var(--edge) }
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px) } }
 
+/* One line until somebody asks for more */
+.fold { padding-block: 9px }
+.fold:has(+ .fold), .fold:has(+ .log-card) { margin-bottom: 8px }
+.fold .disclosure-body { padding: 10px 0 8px }
+.fold .count { margin-inline-start: 2px }
+.fold .work-said + .found-said { margin-bottom: 14px }
+.log-card.folded { padding-block: 9px }
+.log-card.folded > header { margin: 0; padding-block: 0; border: 0; min-height: 28px }
+.unfold { display: flex; align-items: center; gap: 6px; min-height: 28px; font: inherit; font-weight: 600; border-radius: 4px }
+.unfold .icon { color: var(--soft); transition: transform .12s }
+.unfold[aria-expanded=true] .icon { transform: rotate(90deg) }
+.found { display: grid; gap: 8px }
+.found + .found { margin-top: 18px }
+.found header .actions { flex: none; flex-wrap: nowrap; gap: 4px }
+.outcome-said { white-space: pre-line; overflow-wrap: anywhere }
+.result > div > span > :first-child { margin-inline-end: auto }
+.result .btn { position: relative; z-index: 1; margin: -4px -6px -4px 0 }
+
 /* The navigation gives its room to the page: icons only, then a bar on top. */
 @media (max-width: 1240px) {
   .app { grid-template-columns: 60px minmax(0, 1fr) }
@@ -888,6 +908,7 @@ button.work-twin:hover { border-color: var(--edge) }
   .top > .actions:has(.open) { flex: 1 0 100%; max-width: none; justify-content: flex-start }
   .open { flex: 1 0 280px; max-width: none }
   .columns, .columns.uneven { grid-template-columns: minmax(0, 1fr) }
+  .found-pair > span { height: 260px }
   .page.full { height: calc(100dvh - 53px - 34px); min-height: 480px }
   .only-small { display: block; margin-bottom: 10px }
   .only-small .segmented { display: flex }
@@ -922,6 +943,10 @@ button.work-twin:hover { border-color: var(--edge) }
   .runs .row > :nth-child(5) { grid-area: 3/1; text-align: start }
   .runs .row > :nth-child(6) { grid-area: 1/3 }
   .runs .row.unmeasured > :is(:nth-child(3), :nth-child(4)) { display: none }
+  /* What came of it says that it is finished. */
+  .runs .row.settled > :is(:nth-child(2), :nth-child(4)) { display: none }
+  .runs .row.settled > :nth-child(3) { grid-area: 1/2; justify-self: end }
+  .runs .row.settled > :nth-child(5) { grid-area: 2/1 }
   .runs .row.unmeasured > :nth-child(5) { grid-area: 2/1 }
 }
 @media (max-width: 600px) {

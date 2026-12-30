@@ -1,15 +1,15 @@
 import type { AgentCheck, PartsCheck } from '@trueframe/agent-workflows';
-import { useState, type SyntheticEvent } from 'react';
+import { useState } from 'react';
 
-import { artifactUrl, go, href, tool, useAction, type ApiError } from '../api.ts';
+import { go, href, tool, useAction, type ApiError } from '../api.ts';
 import { Button, LinkButton, Named } from '../controls.tsx';
-import { FixAll, FixState, leftIn, type Fixes } from '../fix.tsx';
+import { FixAll, FixState, leftIn, startCompare } from '../fix.tsx';
 import { Icon } from '../icons.tsx';
 import { Dialog } from '../overlay.tsx';
 import { useProject } from '../overview-data.ts';
 import { remove } from '../remove.tsx';
-import { Card, Notice, Page, Pair, Problem, shortPath, Status, When } from '../ui.tsx';
-import { Differences } from './agent-run.tsx';
+import { Card, Fold, Notice, Page, Pair, Problem, shortPath, Status, When } from '../ui.tsx';
+import { Compared, Differences } from './agent-run.tsx';
 import { Log, Steps, type Run } from './runs.tsx';
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -64,6 +64,20 @@ export function PartsRun({
       const next = await tool<Run>('implementation_run_workflow', { ...same, project, waitSeconds: 0 });
       go('runs', next.runId);
     });
+  const ask = () =>
+    void act.run(async () => {
+      const text = (k: string) => (typeof r.input[k] === 'string' ? r.input[k] : null);
+      const next = await startCompare(
+        {
+          design: String(r.input['design'] ?? design),
+          url: p.url,
+          about: said || null,
+          device: text('device') as 'phone' | 'desktop' | null,
+        },
+        r.fixer!,
+      );
+      if (next) go('runs', next);
+    });
   return (
     <Page
       title={p.name}
@@ -117,7 +131,7 @@ export function PartsRun({
           </div>
         </div>
       )}
-      <Steps stage={r.stage} status={r.status} live={live} of={['understand', 'validate', 'report']} />
+      {live && <Steps stage={r.stage} status={r.status} live of={['understand', 'validate', 'report']} />}
       <FixState of={r.fixes} />
       {p.checks.length > 0 && (
         <Notice tone={n('differs') || n('look') ? 'warn' : 'good'}>
@@ -133,111 +147,98 @@ export function PartsRun({
           {p.missing.length > 0 && (
             <span>
               {many(p.missing.length, 'other state')} of the design {p.missing.length === 1 ? 'was' : 'were'} not
-              compared by {p.missing.length === 1 ? 'itself' : 'themselves'}. Why is said for each.
+              compared.
             </span>
           )}
         </Notice>
       )}
-      <div className="columns uneven">
-        <div>
-          <section className={`card work-about${p.picture ? '' : ' plain'}`}>
-            {p.picture && (
-              <a className="work-shot" href={href('design', null, { d: design })} aria-label="Open the design">
-                <img src={artifactUrl(p.picture)} alt={`${p.name} in Figma`} />
-              </a>
-            )}
-            <div>
-              <h2>What was compared</h2>
-              <p>
-                {p.states.length > 1 ? 'Each state that the link shows' : 'What the link shows'} was looked for on the
-                page, and compared with the element that shows it.
-              </p>
-              <dl className="facts">
-                <div>
-                  <dt>In Figma</dt>
-                  <dd dir="auto">{p.name}</dd>
-                </div>
-                <div>
-                  <dt>Read as</dt>
-                  <dd data-tip={p.why}>{KIND[p.kind]}</dd>
-                </div>
-                {p.states.length > 1 && (
-                  <div>
-                    <dt>States</dt>
-                    <dd>
-                      {p.about?.words.length
-                        ? `${p.about.kept} of ${p.about.of}, chosen by your words`
-                        : p.states.length + p.more}
-                      {p.more > 0 && `, of which the first ${p.states.length} were looked for`}
-                    </dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Page</dt>
-                  <dd>
-                    <a href={p.url} target="_blank" rel="noreferrer" dir="auto">
-                      {plain(p.url)}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Opened as</dt>
-                  <dd>
-                    A {p.window.openedAs}, {p.window.width} px wide
-                  </dd>
-                </div>
-                <div>
-                  <dt>Found by</dt>
-                  <dd>
-                    {p.by === 'looks'
-                      ? 'What it is made of. Nobody named an element.'
-                      : `The selector ${String(r.input['rootSelector'] ?? '')}`}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          </section>
-          {checks.length > 0 && (
-            <Card
-              flush
-              title={checks.length > 1 ? 'States on the page' : 'Comparison'}
-              actions={<FixAll primary of={r} {...leftIn(r, r.runId, checks)} />}
-            >
-              <ul className="found-list">
-                {checks.map((c) => (
-                  <Part key={c.nodeId} c={c} run={r.runId} fixes={r} onShow={() => show(c)} />
-                ))}
-              </ul>
-              {p.by === 'looks' && (
-                <p className="field-hint">
-                  The pictures show which element was taken for each state. If one is wrong, say what to compare in
-                  other words, or name the element under “Change”.
-                </p>
-              )}
-            </Card>
-          )}
-        </div>
-        {(said || p.missing.length > 0) && (
-          <div>
-            {said && (
-              <Card title="What you asked for">
-                <blockquote className="work-said">
-                  <p dir="auto">{said}</p>
-                </blockquote>
-                <p className="found-said">
-                  {p.about?.words.length
-                    ? `The design calls ${p.about.kept === 1 ? 'one state' : `${p.about.kept} of its ${p.about.of} states`} by ${p.about.words.map((w) => `“${w}”`).join(', ')}, so ${p.about.kept === 1 ? 'that was' : 'those were'} looked for.`
-                    : p.about
-                      ? 'Nothing in the design is called by these words, so every state was looked for.'
-                      : 'The link shows one state, so there was nothing to choose from.'}
-                </p>
-              </Card>
-            )}
-            {p.missing.length > 0 && <Missing of={p.missing} />}
-          </div>
+      {checks.length > 0 && (
+        <Card
+          flush
+          title={checks.length > 1 ? 'States on the page' : 'Comparison'}
+          actions={<FixAll primary of={r} {...leftIn(r, r.runId, checks)} />}
+        >
+          <ul className="found-list">
+            {checks.map((c) => (
+              <li key={c.nodeId}>
+                <Compared c={c} title={c.label} run={r.runId} fixes={r} fixed={live} onShow={() => show(c)} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {!live && r.fixer && p.by === 'looks' && (
+        <Notice
+          action={
+            <Button small icon="agents" busy={act.busy} onClick={ask}>
+              Ask {r.fixer}
+            </Button>
+          }
+        >
+          <strong>Is this not what you meant?</strong>
+          <span>
+            This was found by a fixed search. {r.fixer} reads the design and your words, and looks at both pictures.
+          </span>
+        </Notice>
+      )}
+      {p.missing.length > 0 && <Missing of={p.missing} open={!checks.length} />}
+      <Fold title="What was compared" open={!checks.length} className="what">
+        {said && (
+          <>
+            <blockquote className="work-said">
+              <p dir="auto">{said}</p>
+            </blockquote>
+            <p className="found-said">
+              {p.about?.words.length
+                ? `The design calls ${p.about.kept === 1 ? 'one state' : `${p.about.kept} of its ${p.about.of} states`} by ${p.about.words.map((w) => `“${w}”`).join(', ')}, so ${p.about.kept === 1 ? 'that was' : 'those were'} looked for.`
+                : p.about
+                  ? 'Nothing in the design is called by these words, so every state was looked for.'
+                  : 'The link shows one state, so there was nothing to choose from.'}
+            </p>
+          </>
         )}
-      </div>
-      <Log events={r.events} live={live} />
+        <dl className="facts">
+          <div>
+            <dt>In Figma</dt>
+            <dd dir="auto">{p.name}</dd>
+          </div>
+          <div>
+            <dt>Read as</dt>
+            <dd data-tip={p.why}>{KIND[p.kind]}</dd>
+          </div>
+          {p.more > 0 && (
+            <div>
+              <dt>States</dt>
+              <dd>
+                {p.states.length + p.more}, of which the first {p.states.length} were looked for
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Page</dt>
+            <dd>
+              <a href={p.url} target="_blank" rel="noreferrer" dir="auto">
+                {plain(p.url)}
+              </a>
+            </dd>
+          </div>
+          <div>
+            <dt>Opened as</dt>
+            <dd>
+              A {p.window.openedAs}, {p.window.width} px wide
+            </dd>
+          </div>
+          <div>
+            <dt>Found by</dt>
+            <dd>
+              {p.by === 'looks'
+                ? 'What it is made of. Nobody named an element.'
+                : `The selector ${String(r.input['rootSelector'] ?? '')}`}
+            </dd>
+          </div>
+        </dl>
+      </Fold>
+      <Log events={r.events} live={live} open={false} />
       {now && (
         <Dialog wide className="pictures" title={now.label} onClose={() => show(null)}>
           <Pair of={now.pictures} name={now.label} />
@@ -253,71 +254,12 @@ export function PartsRun({
   );
 }
 
-/** One state of the design beside the element that shows it. */
-function Part({ c, run, fixes, onShow }: { c: AgentCheck; run: string; fixes: Fixes; onShow: () => void }) {
-  const open = c.open.length + c.more;
-  return (
-    <li className="found">
-      <header>
-        <strong dir="auto">{c.label}</strong>
-        <Status
-          value={c.result}
-          label={c.result === 'matches' ? 'matches' : c.result === 'differs' ? many(open, 'difference') : 'to look at'}
-        />
-      </header>
-      <p className="soft">
-        {c.element && (
-          <span>
-            Compared with <code>{c.element}</code>
-          </span>
-        )}
-        {c.of ? (
-          <span>
-            {c.passed} of {c.of} checks passed
-          </span>
-        ) : null}
-      </p>
-      {c.pictures && (
-        <button type="button" className="found-pair" aria-label={`Pictures of ${c.label}, larger`} onClick={onShow}>
-          <span>
-            <img src={artifactUrl(c.pictures.reference)} alt={`${c.label} in Figma`} loading="lazy" onLoad={atMost} />
-            <em>Figma</em>
-          </span>
-          <span>
-            <img
-              src={artifactUrl(c.pictures.actual)}
-              alt={`${c.label} in the browser`}
-              loading="lazy"
-              onLoad={atMost}
-            />
-            <em>Browser</em>
-          </span>
-        </button>
-      )}
-      <Differences c={c} run={run} fixes={fixes} />
-    </li>
-  );
-}
-
-/** A small thing is shown larger, but not so large that it turns into a blur: an icon of 24 px does not fill the box. */
-const atMost = (e: SyntheticEvent<HTMLImageElement>) => {
-  const i = e.currentTarget;
-  i.style.maxWidth = `${i.naturalWidth * 1.5}px`;
-  i.style.maxHeight = `${i.naturalHeight * 1.5}px`;
-};
-
 /** States the page does not show, by the reason. A sheet can show dozens, and most pages show a few. */
-function Missing({ of }: { of: PartsCheck['missing'] }) {
+function Missing({ of, open }: { of: PartsCheck['missing']; open: boolean }) {
   const by = new Map<string, string[]>();
   for (const m of of) by.set(m.why, [...(by.get(m.why) ?? []), m.label]);
   return (
-    <Card
-      title={
-        <>
-          Not compared <em className="count quiet">{of.length}</em>
-        </>
-      }
-    >
+    <Fold title="Not compared" count={of.length} open={open}>
       <ul className="found-missing">
         {[...by].map(([why, labels]) => (
           <li key={why}>
@@ -340,6 +282,6 @@ function Missing({ of }: { of: PartsCheck['missing'] }) {
         A state that the page does not show says nothing about the code. It needs another address, other data, or to be
         brought about first.
       </p>
-    </Card>
+    </Fold>
   );
 }
