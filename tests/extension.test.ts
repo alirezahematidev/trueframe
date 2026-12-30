@@ -7,7 +7,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { addToClaude, forget, knownToClaude, launcherOf, removeFromClaude, serversOf, writeLauncher, type Entry } from '../apps/vscode/src/claude.ts';
 import { finish, findRuntime, startDashboard } from '../apps/vscode/src/runtime.ts';
+import { startApi } from '../apps/api/src/server.ts';
 import { listAgents } from '../packages/platform/src/agents.ts';
+import { createPlatform, loadConfig } from '../packages/platform/src/index.ts';
 import { LINK, market } from './support/market.ts';
 import { tempDir } from './support/servers.ts';
 
@@ -128,7 +130,6 @@ test('work on a design sets the app up, is announced, and is what the dashboard 
   expect(await (await get(`/api/run/${work!.run}`, 'same-origin')).json()).toMatchObject({ runId: work!.run, agent: { client: 'claude-code' } });
   expect((await get('/api/overview', 'cross-site')).status).toBe(403);
   expect((await get('/api/overview', 'same-site')).status).toBe(403);
-  expect((await fetch(d.url)).headers.get('content-security-policy')).toMatch(/frame-ancestors vscode-webview: vscode-file:$/);
   // The agent shares its data already, so it is left in peace, and nothing is written for Claude Code.
   await new Promise((r) => setTimeout(r, 1200));
   expect(me()).toMatchObject({ state: 'ready', connectedAt: before });
@@ -137,6 +138,20 @@ test('work on a design sets the app up, is announced, and is what the dashboard 
   await d.closed;
   expect(log).toBe('');
 }, 60_000);
+
+test('only an editor may frame the dashboard, and only where one started it', async ({ onTestFinished }) => {
+  const dist = join(dir.path, 'page');
+  mkdirSync(dist);
+  writeFileSync(join(dist, 'index.html'), '<p>Dashboard');
+  const p = createPlatform(loadConfig({ TRUEFRAME_DATA: join(dir.path, 'frame-data'), TRUEFRAME_FIGMA_DESKTOP: 'off' }, dir.path));
+  onTestFinished(() => p.close());
+  for (const [embed, who] of [[true, 'vscode-webview: vscode-file:'], [false, "'none'"]] as const) {
+    const api = await startApi(p, { port: 0, dist, embed });
+    const r = await fetch(api.url);
+    await api.close();
+    expect(r.headers.get('content-security-policy')).toMatch(new RegExp(`frame-ancestors ${who}$`));
+  }
+});
 
 test('the dashboard of an editor ends with it, and takes another port when its own is in use', async ({ onTestFinished }) => {
   const app = join(dir.path, 'port-app');
